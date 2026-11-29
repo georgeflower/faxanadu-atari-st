@@ -1,6 +1,9 @@
 """The game's disk boots: Hatari starts from the floppy image `make disk` writes (no hard drive, nothing started by hand), TOS runs
-A:\\AUTO\\FAXANADU.PRG, and the program finds its data files in the root of the disk (the current folder of a program in AUTO is the root):
-the first package and TOWN.DAT are loaded and the program's own VBL counts."""
+A:\\AUTO\\FAXANADU.PRG, and the program finds its data files in the disk's DATA folder (the start-up makes it the current folder: `data_dirs` in
+src/viewer.s tries DATA, then \\DATA, then \\): the first package and TOWN.DAT are loaded and the program's own VBL counts. The disk holds the program in
+AUTO, README.TXT in the root and every other file in DATA. Two more floppies start the program through a small launcher in AUTO that does what the desktop
+does (Dsetpath to the program's folder, Pexec; Hatari's own hard drive does not follow Dsetpath for Pexec, so it is a floppy): the program in a folder of its
+own with the data in \\DATA (double clicked in A:\\AUTO), and a game folder with DATA inside it and nothing in the root (as on a hard disk)."""
 from __future__ import annotations
 
 import os
@@ -14,66 +17,13 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
+OBJ = ROOT / "build" / "obj"          # where `make disk` builds the program (build/ itself gets only the image)
 
 import test_viewer as tv  # noqa: E402  (the TOS image)
 
 NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file()
 
-
-@unittest.skipUnless(NEEDS, "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
-class AutoBootTests(unittest.TestCase):
-    def test_the_disk_boots_into_the_game_from_its_auto_folder(self) -> None:
-        import make_disk
-
-        work = ROOT / "build" / "shots_autoboot"
-        if work.exists():
-            shutil.rmtree(work)
-        work.mkdir(parents=True)
-        image = work / "BOOT.st"
-        subprocess.run(["make", "-C", str(ROOT), "disk", f"DISK={image}"], check=True, capture_output=True)
-        files = make_disk.read_disk(image.read_bytes())
-        self.assertIn("AUTO/FAXANADU.PRG", files)
-        self.assertNotIn("FAXANADU.PRG", files, "the program is only in AUTO")
-        self.assertIn("TOWN.DAT", files, "the data stays in the root")
-
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
-        sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
-        program = (ROOT / "build" / "viewer.bin").read_bytes()
-        script = work / "dbg.ini"
-        caps = (2400, 2500)
-        for n, vbl in enumerate(caps):
-            (work / f"c{n}.ini").write_text(f"savebin {work / f'ram{n}.bin'} 0 $80000\ncont\n", encoding="utf-8")
-        script.write_text("".join(f"b VBL = {vbl} :once :file {work / f'c{n}.ini'}\n" for n, vbl in enumerate(caps)), encoding="utf-8")
-        command = [shutil.which("hatari"), "--tos", str(tv.TOS), "--machine", "st", "--memsize", "0", "--fast-forward", "true", "--fastfdc", "true",
-                   "--sound", "off", "--disable-video", "true", "--disk-a", str(image), "--parse", str(script), "--run-vbls", str(caps[-1] + 50)]
-        subprocess.run(command, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
-                       env=dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy"))
-        rams = [(work / f"ram{n}.bin").read_bytes() for n in range(len(caps))]
-        start = program[sym["start"]:sym["start"] + 48]
-        base = rams[0].find(start) - sym["start"]
-        self.assertGreater(base, 0, "the program is in memory: TOS ran it from AUTO")
-
-        def long(ram: bytes, name: str) -> int:
-            return int.from_bytes(ram[base + sym[name]:base + sym[name] + 4], "big")
-
-        self.assertNotEqual(long(rams[1], "town_ptr"), 0, "TOWN.DAT was found in the root and loaded")
-        self.assertGreater(long(rams[1], "frame_count"), long(rams[0], "frame_count"), "the program runs (its VBL counts)")
-
-
-    def test_the_program_started_in_its_auto_folder_finds_its_data_in_the_root(self) -> None:
-        """Double clicked on the desktop the program starts with A:\\AUTO as the current folder (the author saw "The package file ... is missing");
-        the start-up sets the root (Dsetpath). Here a small launcher in AUTO does what the desktop does: Dsetpath to the program's folder, then Pexec
-        of FAXANADU.PRG, on a floppy with the disk's files and the program in a folder of its own (Hatari's own hard drive does not follow Dsetpath)."""
-        import make_disk
-
-        work = ROOT / "build" / "shots_autodesk"
-        if work.exists():
-            shutil.rmtree(work)
-        work.mkdir(parents=True)
-        image = work / "DESK.st"
-        subprocess.run(["make", "-C", str(ROOT), "disk", f"DISK={image}"], check=True, capture_output=True)
-        launcher = work / "launch.s"
-        launcher.write_text("""
+LAUNCHER = """
     .text
 start:
     movea.l 4(%sp), %a0
@@ -85,7 +35,7 @@ start:
     lea 12(%sp), %sp
     pea path(%pc)
     move.w #0x3B, -(%sp)
-    trap #1                         | Dsetpath("\\AUTO"), as the desktop does for a program in that folder
+    trap #1                         | Dsetpath("\\\\GAME"), as the desktop does for a program in a folder
     addq.l #6, %sp
     pea env(%pc)
     pea env(%pc)
@@ -100,29 +50,103 @@ path: .asciz "\\\\GAME"
 name: .asciz "FAXANADU.PRG"
 env:  .byte 0, 0
     .even
-""", encoding="utf-8")
-        subprocess.run(["m68k-linux-gnu-as", "-m68000", "-o", str(work / "launch.o"), str(launcher)], check=True)
+"""
+
+
+def hatari(image: Path, script: Path, vbls: int) -> None:
+    command = [shutil.which("hatari"), "--tos", str(tv.TOS), "--machine", "st", "--memsize", "0", "--fast-forward", "true", "--fastfdc", "true",
+               "--sound", "off", "--disable-video", "true", "--disk-a", str(image), "--parse", str(script), "--run-vbls", str(vbls)]
+    subprocess.run(command, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
+                   env=dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy"))
+
+
+@unittest.skipUnless(NEEDS, "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
+class AutoBootTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls) -> None:
+        import make_disk
+
+        cls.work = ROOT / "build" / "shots_autoboot"
+        if cls.work.exists():
+            shutil.rmtree(cls.work)
+        cls.work.mkdir(parents=True)
+        cls.image = cls.work / "BOOT.st"
+        subprocess.run(["make", "-C", str(ROOT), "disk", f"DISK={cls.image}"], check=True, capture_output=True)
+        cls.files = make_disk.read_disk(cls.image.read_bytes())
+        nm = subprocess.run(["m68k-linux-gnu-nm", str(OBJ / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        cls.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
+        cls.program = (OBJ / "viewer.bin").read_bytes()
+
+    def base(self, ram: bytes) -> int:
+        start = self.program[self.sym["start"]:self.sym["start"] + 48]
+        return ram.find(start) - self.sym["start"]
+
+    def long(self, ram: bytes, base: int, name: str) -> int:
+        return int.from_bytes(ram[base + self.sym[name]:base + self.sym[name] + 4], "big")
+
+    def launched(self, name: str, files: dict[str, bytes]) -> tuple[bytes, int]:
+        """The RAM at VBL 2500 of a floppy with `files` and the launcher in AUTO, and where the program is in it."""
+        import make_disk
+
+        work = self.work / name
+        work.mkdir()
+        (work / "launch.s").write_text(LAUNCHER, encoding="utf-8")
+        subprocess.run(["m68k-linux-gnu-as", "-m68000", "-o", str(work / "launch.o"), str(work / "launch.s")], check=True)
         subprocess.run(["m68k-linux-gnu-objcopy", "-O", "binary", str(work / "launch.o"), str(work / "launch.bin")], check=True)
         subprocess.run([sys.executable, str(ROOT / "tools" / "make_prg.py"), str(work / "launch.bin"), str(work / "LAUNCH.PRG")], check=True)
-        files = make_disk.read_disk(image.read_bytes())
-        files["GAME/FAXANADU.PRG"] = files.pop("AUTO/FAXANADU.PRG")
-        files["AUTO/LAUNCH.PRG"] = (work / "LAUNCH.PRG").read_bytes()
+        files = dict(files, **{"AUTO/LAUNCH.PRG": (work / "LAUNCH.PRG").read_bytes()})
         floppy = work / "LAUNCH.st"
         floppy.write_bytes(make_disk.build_disk(list(files.items())))
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
-        sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
-        program = (ROOT / "build" / "viewer.bin").read_bytes()
         (work / "c0.ini").write_text(f"savebin {work / 'ram0.bin'} 0 $80000\ncont\n", encoding="utf-8")
         script = work / "dbg.ini"
         script.write_text(f"b VBL = 2500 :once :file {work / 'c0.ini'}\n", encoding="utf-8")
-        command = [shutil.which("hatari"), "--tos", str(tv.TOS), "--machine", "st", "--memsize", "0", "--fast-forward", "true", "--sound", "off",
-                   "--fastfdc", "true", "--disable-video", "true", "--disk-a", str(floppy), "--parse", str(script), "--run-vbls", "2550"]
-        subprocess.run(command, capture_output=True, text=True, timeout=600, stdin=subprocess.DEVNULL,
-                       env=dict(os.environ, SDL_VIDEODRIVER="dummy", SDL_AUDIODRIVER="dummy"))
+        hatari(floppy, script, 2550)
         ram = (work / "ram0.bin").read_bytes()
-        base = ram.find(program[sym["start"]:sym["start"] + 48]) - sym["start"]
+        return ram, self.base(ram)
+
+    def test_the_disk_holds_the_program_in_auto_the_readme_in_the_root_and_the_rest_in_data(self) -> None:
+        self.assertIn("AUTO/FAXANADU.PRG", self.files)
+        self.assertEqual(sorted(n for n in self.files if "/" not in n), ["README.TXT"], "nothing but README.TXT in the root")
+        self.assertEqual([n for n in self.files if n.startswith("AUTO/")], ["AUTO/FAXANADU.PRG"])
+        data = sorted(n[5:] for n in self.files if n.startswith("DATA/"))
+        self.assertEqual(len(data) + 2, len(self.files), "every other file is in DATA")
+        for name in ("TOWN.DAT", "TITLE.DAT", "INTRO.DAT", "OUTRO.DAT", "A0P00.DAT"):
+            self.assertIn(name, data)
+        self.assertEqual(sorted(p.name for p in OBJ.glob("*.DAT")), data, "the build's data files, all of them")
+
+    def test_the_disk_boots_into_the_game_from_its_auto_folder(self) -> None:
+        work = self.work / "boot"
+        work.mkdir()
+        script = work / "dbg.ini"
+        caps = (2400, 2500)
+        for n, vbl in enumerate(caps):
+            (work / f"c{n}.ini").write_text(f"savebin {work / f'ram{n}.bin'} 0 $80000\ncont\n", encoding="utf-8")
+        script.write_text("".join(f"b VBL = {vbl} :once :file {work / f'c{n}.ini'}\n" for n, vbl in enumerate(caps)), encoding="utf-8")
+        hatari(self.image, script, caps[-1] + 50)
+        rams = [(work / f"ram{n}.bin").read_bytes() for n in range(len(caps))]
+        base = self.base(rams[0])
+        self.assertGreater(base, 0, "the program is in memory: TOS ran it from AUTO")
+        self.assertNotEqual(self.long(rams[1], base, "town_ptr"), 0, "TOWN.DAT was found in DATA and loaded")
+        self.assertGreater(self.long(rams[1], base, "frame_count"), self.long(rams[0], base, "frame_count"), "the program runs (its VBL counts)")
+
+    def test_the_program_started_in_a_folder_of_its_own_finds_its_data_in_the_disks_data_folder(self) -> None:
+        """Double clicked on the desktop the program starts with its own folder (A:\\AUTO) as the current one (the author saw "The package file ... is
+        missing" once); there is no DATA in it, so the start-up takes \\DATA."""
+        files = dict(self.files)
+        files["GAME/FAXANADU.PRG"] = files.pop("AUTO/FAXANADU.PRG")
+        ram, base = self.launched("desk", files)
         self.assertGreater(base, 0, "the program is running")
-        self.assertNotEqual(int.from_bytes(ram[base + sym["town_ptr"]:base + sym["town_ptr"] + 4], "big"), 0, "TOWN.DAT was found in the root and loaded")
+        self.assertNotEqual(self.long(ram, base, "town_ptr"), 0, "TOWN.DAT was found in \\DATA and loaded")
+
+    def test_the_program_in_a_game_folder_finds_the_data_folder_beside_it(self) -> None:
+        """A game folder as on a hard disk: \\GAME\\FAXANADU.PRG and \\GAME\\DATA, no DATA in the root: the start-up takes DATA in the current folder."""
+        files = {("GAME/" + n if n.startswith("DATA/") else n): b for n, b in self.files.items()}
+        files["GAME/FAXANADU.PRG"] = files.pop("AUTO/FAXANADU.PRG")
+        self.assertFalse(any(n.startswith("DATA/") for n in files))
+        ram, base = self.launched("folder", files)
+        self.assertGreater(base, 0, "the program is running")
+        self.assertNotEqual(self.long(ram, base, "town_ptr"), 0, "TOWN.DAT was found in \\GAME\\DATA and loaded")
+
 
 if __name__ == "__main__":
     unittest.main()

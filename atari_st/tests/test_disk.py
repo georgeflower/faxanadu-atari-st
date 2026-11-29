@@ -1,4 +1,5 @@
-"""The game's disk (`make disk`): every package that a door, an edge or a temple can ask for is on it, and it all fits 720 KB.
+"""The game's disk (`make disk`): every package that a door, an edge or a temple can ask for is on it, the files are where the program looks for them
+(AUTO\\FAXANADU.PRG, README.TXT in the root, the rest in DATA) and it all fits 720 KB.
 
 No Hatari. The assets are built the way the Makefile builds them for the disk (ALL, DISK_WORLD) into a temporary directory (about 7 s); each package file
 is unpacked and its doors and edges are read, the temples' table is read from src/flow.s, and every file name the program would make
@@ -273,13 +274,31 @@ class DiskTests(unittest.TestCase):
             self.assertIn(ident, temples, f"spawn point {spawn}")
 
     # ------------------------------------------------------------------------------------------------ the disk
+    def disk_files(self) -> list[tuple[str, bytes]]:
+        """The files `make disk` puts on the disk (make_disk.py --game), with a program of the budget's size."""
+        return make_disk.game_files(bytes(PRG_BUDGET), (ROOT / "disk" / "README.TXT").read_bytes(), sorted(self.files.items()))
+
+    def test_the_makefile_makes_the_disk_with_the_games_layout(self) -> None:
+        """`make disk` writes the image with `make_disk.py --game` (the layout below), from the program and data of its own build in build/obj; plain `make` is `make disk`."""
+        text = (ROOT / "Makefile").read_text(encoding="utf-8")
+        self.assertRegex(text, r"(?m)^\.DEFAULT_GOAL := disk$")
+        recipe = re.search(r"(?m)^disk viewerdisk:.*\n((?:\t.*\n)+)", text).group(1)
+        self.assertIn("make_disk.py --game $(DISK) $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)", recipe)
+
+    def test_the_disk_has_the_program_in_auto_the_readme_in_the_root_and_the_rest_in_data(self) -> None:
+        names = [n for n, _ in self.disk_files()]
+        self.assertEqual(names[:2], ["AUTO/FAXANADU.PRG", "README.TXT"])
+        self.assertEqual(sorted(names[2:]), sorted("DATA/" + n for n in self.files), "every other file is in DATA")
+        for name in FIXED:
+            self.assertIn("DATA/" + name, names)
+
     def test_the_disk_fits_720_kb(self) -> None:
-        readme = (ROOT / "disk" / "README.TXT").read_bytes()
-        files = [("AUTO/FAXANADU.PRG", bytes(PRG_BUDGET)), ("README.TXT", readme)] + sorted(self.files.items())
-        files.append(("SAVE.SAV", b"A" * 34))                  # the game's save file (a cluster) must still find room
+        files = self.disk_files()
+        files.append(("DATA/SAVE.SAV", b"A" * 34))             # the game's save file (a cluster) must still find room
         image = make_disk.build_disk(files)                    # raises DiskFull when it does not fit
         names = make_disk.read_disk(image)
         self.assertEqual(sorted(names), sorted(n for n, _ in files))
+        self.assertLessEqual(2 + len(self.files) + 1, 2 * 512 // 32, "DATA's listing (., .., the files and SAVE.SAV) fits one cluster: saving never has to grow it")
 
     def test_the_readme_is_plain_text_a_small_screen_can_show(self) -> None:
         text = (ROOT / "disk" / "README.TXT").read_text(encoding="ascii")

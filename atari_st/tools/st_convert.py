@@ -548,6 +548,12 @@ MAGIC_FIRST_APPEARANCE, MAGIC_APPEARANCES = 0x95, 16      # the spells' pictures
 MAGIC_BURST = 4              # and after them, as poses 32 to 35, the four pieces of the Tilte explosion (appearances $A5 to $A8, `CastMagic_FinishHandler_TilteAfterFirstHit`)
 
 
+def column_image(image: bytes) -> bytes:
+    """A sprite image (`sprite_image`: a mask byte and four plane bytes a line) in the layout `en_blit` draws: the 8 mask bytes, then for each line the four
+    plane bytes as one long (plane 0 first), so that a byte column of the four planes is one `movep.l` (the same as `enemy_data.column_image`)."""
+    return bytes(image[5 * line] for line in range(8)) + b"".join(image[5 * line + 1:5 * line + 5] for line in range(8))
+
+
 def magic_anim_assets(rom: fr.Rom, palette_index: int, plan: PalettePlan, burst_poses: bool = True) -> tuple[bytes, bytes]:
     """(poses, images) for the spells, made like the hero's poses (`hero_equip_assets`): 32 poses, pose = the appearance number - 0x95 + 16 * the flip bit (set when the
     spell flies right and its tiles are mirrored), all x relative to the spell's x and y to its y (`Arg_DrawSprite_PosX/Y`, the HUD and the one-line
@@ -555,7 +561,9 @@ def magic_anim_assets(rom: fr.Rom, palette_index: int, plan: PalettePlan, burst_
     pieces of the Tilte explosion (never mirrored; the program puts each at its place by the counter): the same 16x16 picture (tiles $6E to $71) mirrored left-right,
     upside down or both, so the images start with its four tiles and the entries of poses 32 to 35 say 4 * piece + place, the number of the image that `burst_make`
     (src/viewer.s) makes of them when the package is attached. `burst_poses` False (a building: nothing there can be hit by a spell, so there is no explosion) leaves the
-    four images and the poses 32 to 35 out."""
+    four images and the poses 32 to 35 out. The images are in the enemies' layout (`column_image`: the 8 mask bytes, then the four plane bytes of each line as a
+    long), because the spells are drawn with the enemies' blitter (`en_blit`), which costs about half of `blit_tile`'s (Ripasheiku's room with a Deluge, the
+    author's Fax089: the pass went over the frame)."""
     tiles = fs.common_tiles(rom)
     palettes = sprite_palettes(rom, palette_index)
     images: list[bytes] = []
@@ -566,7 +574,7 @@ def magic_anim_assets(rom: fr.Rom, palette_index: int, plan: PalettePlan, burst_
     first = fs.place(burst[0], ANIM_BASE, ANIM_BASE, 0)                 # (the picture itself: its four tiles, top left first)
     assert all(sp.attr == 0 for sp in first) and len(first) == 4
     for sp in first if burst_poses else []:
-        images.append(sprite_image(tiles.get(sp.tile, bytes(16)), False, palettes[0], plan, False))
+        images.append(column_image(sprite_image(tiles.get(sp.tile, bytes(16)), False, palettes[0], plan, False)))
     for flip, n in [(f, n) for f in (0, 0x40) for n in range(MAGIC_APPEARANCES)] + [(0, MAGIC_APPEARANCES + k) for k in range(MAGIC_BURST if burst_poses else 0)]:
         app = fs.appearance(rom, MAGIC_FIRST_APPEARANCE + n, "TILEINFO_ENTITY_ADDRS")
         entries = []
@@ -579,8 +587,8 @@ def magic_anim_assets(rom: fr.Rom, palette_index: int, plan: PalettePlan, burst_
                 continue
             key = (sp.tile, sp.attr & 3, bool(sp.attr & 0x40), bool(sp.attr & 0x80))
             if key not in index:
-                picture = sprite_image(tiles.get(sp.tile, bytes(16)), key[2], palettes[key[1]], plan, key[3])
-                if not any(picture[5 * line] for line in range(8)):          # nothing in it: not drawn, so not kept
+                picture = column_image(sprite_image(tiles.get(sp.tile, bytes(16)), key[2], palettes[key[1]], plan, key[3]))
+                if not any(picture[:8]):                                     # nothing in it: not drawn, so not kept
                     index[key] = None
                 else:
                     if picture not in kept:                                  # the same picture twice is kept once

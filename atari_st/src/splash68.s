@@ -569,9 +569,9 @@ title_screen:
     moveq #0, %d0
     move.b IN_PAD_NEW(%a0), %d0
     move.w %d0, %d1
-    andi.w #NES_UP+NES_DOWN+NES_SELECT, %d1
+    andi.w #NES_UP+NES_DOWN+NES_LEFT+NES_RIGHT+NES_SELECT, %d1
     beq.s 11f
-    lea sp_cursor(%pc), %a0                 | Select, or up or down: the other choice, sound $0B
+    lea sp_cursor(%pc), %a0                 | Select (Tab), or a new press of left, right, up or down: the other choice, sound $0B
     eori.w #1, (%a0)
     moveq #0x0B, %d0
     bsr.w sound_play_sfx

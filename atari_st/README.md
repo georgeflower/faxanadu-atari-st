@@ -9,9 +9,9 @@ Status: just started. The program only shows 16 colour bars so far. The plan is 
 You need `binutils-m68k-linux-gnu`, Python 3 and `make`.
 
     cd atari_st
-    make            # build/FAXANADU.PRG
+    make            # build/Fax###.st, the game's 720 KB disk image for a Gotek (the same as make disk)
+    make all        # build/FAXANADU.PRG, the start-up check
     make check      # unit tests
-    make disk       # build/FAXANADU.st, a 720 KB image for a Gotek
 
 The game will read the Europe ROM from `ext/Faxanadu_Europe.nes` (not in the repository). To run it in Hatari you also need a TOS image, for example EmuTOS 512k:
 

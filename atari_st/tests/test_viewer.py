@@ -1111,12 +1111,13 @@ class ViewerTests(unittest.TestCase):
             with self.subTest(area=area, screen=screen):
                 # (the passes of a Mist screen take longer where sprites are drawn behind the background (src/blit.s bh_tile) and some frames are late: the capture then
                 # falls in the middle of a pass now and then, with a slot half updated; the next VBL is a pass boundary again. So: 15 VBLs more when there were
-                # too few passes, and up to six tries in all.)
+                # too few passes, and up to six tries in all. The same for any area since present_swap waits for the VBL after a late pass (wait_shown): with the
+                # 60 Hz TOS of the tests a busy screen of areas 6 and 7 has passes of two frames now and then.)
                 late = 0
                 for attempt in range(6):
                     ram, word, _ = self.run_scenario(["ALL=1", f"AREA={area}", f"SCREEN={screen}", f"HERO={hero},0,255,0,0,1", "WORLD=1", "HUD=80,80,0,0,0"], [], vbl + late + attempt, "shots_enemy")
                     n = word("en_counter")
-                    if n <= 60 and area == 2 and attempt < 5:
+                    if n <= 60 and attempt < 5:
                         late += 15
                         continue
                     self.assertGreater(n, 60)
@@ -1138,7 +1139,7 @@ class ViewerTests(unittest.TestCase):
                             break
                     if wrong is None:
                         break
-                    if attempt == 5 or area != 2:
+                    if attempt == 5:
                         self.fail(wrong)
 
     def test_the_enemies_move_as_the_model_does_1(self) -> None:
@@ -1166,10 +1167,10 @@ class ViewerTests(unittest.TestCase):
         he gets its 120 experience, the boss death effect (entity 100) takes its place, flies about in 10 steps and leaves coins that he picks up (tests/test_enemy.py
         checks all of it against the game)."""
         pokes = [(300, "hp", 1)]
-        for v in range(310, 450, 40):
-            pokes += [(v, "space", 1), (v + 3, "space", 0), (v + 14, "b", 1), (v + 17, "b", 0)]
-        pokes += [(455, "joy", 4), (495, "joy", 0)]                    # (then he walks left over the coins; they stay for a while)
-        ram, word, _ = self.run_scenario(["ALL=1", "AREA=6", "SCREEN=30", "HERO=120,144,0,255,1,0,1", "WORLD=1", "HUD=80,80,0,0,0"], pokes, 560, "shots_fight")
+        for v in range(310, 610, 40):                                  # (jumps and swings for longer than the kill takes: late passes, which now cost a frame each with the
+            pokes += [(v, "space", 1), (v + 3, "space", 0), (v + 14, "b", 1), (v + 17, "b", 0)]      # tests' 60 Hz TOS, move the fight by a few VBLs)
+        pokes += [(615, "joy", 4), (655, "joy", 0)]                    # (then he walks left over the coins; they stay for a while)
+        ram, word, _ = self.run_scenario(["ALL=1", "AREA=6", "SCREEN=30", "HERO=120,144,0,255,1,0,1", "WORLD=1", "HUD=80,80,0,0,0"], pokes, 720, "shots_fight")
         state = word.raw("hud_state", 10)
         self.assertEqual(int.from_bytes(state[2:4], "big"), 120)
         gold = int.from_bytes(state[4:8], "big")

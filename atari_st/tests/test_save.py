@@ -1,7 +1,7 @@
 """The save file (src/save.s): the mantra in a file, as an alternative to the mantra shown by a Guru and typed on the title.
 
 The model tests (no emulator) check that the text of the file round-trips through tools/password_model.py and the rules by which a file is read. The Hatari tests run the
-program with a host directory as its drive (the harness copies the .DAT files there; `drive` adds SAVE.SAV or write protects it): a Guru's script $1C (Save to disk writes
+program with a host directory as its drive (the harness copies the .DAT files into its DATA folder; `drive` adds SAVE.SAV there or write protects it): a Guru's script $1C (Save to disk writes
 SAVE.SAV, whose text must be the mantra of the state; Show mantra and B show it as before; a write protected drive gives "Could not save." and then the mantra) and CONTINUE on
 the title (a file loads, a damaged one is refused with the ROM's message, no file goes straight to the entry). Needs the ROM, Hatari, the m68k binutils and a TOS image (TOS).
 """
@@ -80,7 +80,7 @@ def drive(files: dict[str, bytes] | None = None, extra: list[str] | None = None)
 
 def saved(name: str) -> bytes | None:
     """The SAVE.SAV the program left on the drive of the scene `name` (the host's file name may have any case)."""
-    for entry in (ROOT / "build" / name / "hd").iterdir():
+    for entry in (ROOT / "build" / name / "hd" / "DATA").iterdir():
         if entry.name.upper() == "SAVE.SAV":
             return entry.read_bytes()
     return None

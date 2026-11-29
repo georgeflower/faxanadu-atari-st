@@ -169,6 +169,24 @@ wait_vbl:
     movem.l (%sp)+, %d0-%d1/%a0
     rts
 
+| present_swap's wait, called right after the screen address is written: waits for the first VBL after the call, because only from that VBL
+| on is the screen just drawn on show and the other one free to draw into. A pass that ended after the VBL it was meant for (wait_vbl then
+| does not wait, and the next pass would draw into the screen on show for a whole frame: the hero, drawn last, was gone from it; the author,
+| Fax089, Ripasheiku and the Deluge) waits for the next one, and the VBLs since the last wait are counted in late_frames.
+wait_shown:
+    movem.l %d0-%d1/%a0, -(%sp)
+    lea frame_count(%pc), %a0
+    move.l (%a0), %d1                       | now (read after the address was written: a VBL in between makes one more wait, never one too few)
+    move.l %d1, %d0
+    sub.l 8(%a0), %d0                       | VBLs since the last wait: 0 when the pass was in time
+    add.l %d0, 4(%a0)                       | late_frames
+    addq.l #1, %d1
+1:  cmp.l (%a0), %d1
+    bhi.s 1b
+    move.l (%a0), 8(%a0)                    | last_wait
+    movem.l (%sp)+, %d0-%d1/%a0
+    rts
+
 | The keyboard interrupt: every byte goes into the ring (a single ACIA holds one byte, and a frame can bring several:
 | a missed key release would leave the hero walking by himself).
 ikbd_isr:

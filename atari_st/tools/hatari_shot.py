@@ -34,17 +34,20 @@ VBL_MARGIN = 60
 
 def run_hatari(hatari: str, tos: Path, prg: Path, work: Path, vbls: int, ram: str, debug_script: str, trace: str | None,
                files: dict[str, bytes] | None = None, extra: list[str] | None = None) -> str:
-    """`files` are more files for the drive (SAVE.SAV), `extra` more command line options (`--protect-hd on`); the drive is `work/hd` afterwards."""
+    """`files` are more files for the drive's DATA folder (SAVE.SAV; a name with a / is from the drive's root), `extra` more command line options
+    (`--protect-hd on`); the drive is `work/hd` afterwards, the data folder `work/hd/DATA`."""
     hd = work / "hd"
     if hd.exists():
         shutil.rmtree(hd)
-    hd.mkdir(parents=True)
+    (hd / "DATA").mkdir(parents=True)
     shutil.copy(prg, hd / prg.name)
-    # Data files of the same build sit beside the PRG, as on a disk.
+    # Data files of the same build go into DATA beside the PRG, as on the game's disk (the program makes DATA its current folder).
     for data in sorted(prg.parent.glob("*.DAT")):
-        shutil.copy(data, hd / data.name)
+        shutil.copy(data, hd / "DATA" / data.name)
     for name, data in (files or {}).items():
-        (hd / name).write_bytes(data)
+        target = hd / name if "/" in name else hd / "DATA" / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(data)
     script_path = work / "dbg.ini"
     script_path.write_text(debug_script, encoding="utf-8")
     command = [

@@ -10,7 +10,7 @@ the program's by its symbol (`hourglass:60` keeps the enemies still).
 The window is in VBLs from the start of Hatari (TOS takes about 300 to boot, the title is not in these builds).
 
 Hatari's profiler counts the cycles of every instruction (--cpu-exact); with the program's symbols loaded it also has the cycles of every
-subroutine, inclusive of what it calls. A pass of the frame loop costs the program's total minus what `wait_vbl` spends waiting; the window is
+subroutine, inclusive of what it calls. A pass of the frame loop costs the program's total minus what `wait_vbl` and `wait_shown` (present_swap's) spend waiting; the window is
 cut into pieces of --step VBLs so the busiest piece shows. A frame is 160,256 cycles (313 lines of 512). A pass that costs more makes the next
 VBL late: `late_frames` (read from RAM) counts those.
 """
@@ -103,6 +103,11 @@ def parse_piece(chunk: str, sym: dict[str, int]) -> dict:
     return {"total": total, "routines": routines}
 
 
+def waited(routines: dict) -> int:
+    """The cycles spent waiting for a VBL: wait_vbl's and present_swap's wait_shown (exclusive)."""
+    return routines.get("wait_vbl", [0, 0, 0])[2] + routines.get("wait_shown", [0, 0, 0])[2]
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--tos", type=Path, default=Path(os.environ.get("TOS_PAL") or os.environ.get("TOS") or ""))
@@ -125,7 +130,7 @@ def main() -> None:
     for p in pieces:
         r = p["routines"]
         passes = r.get("input_poll", [0])[0] + r.get("input_poll_game", [0])[0]      # (the disk's controls, JOYPAD=1, poll the game with input_poll_game)
-        waiting = r.get("wait_vbl", [0, 0, 0])[2]
+        waiting = waited(r)
         busy = p["total"] - waiting
         if passes:
             busy_per_pass.append(busy / passes)
@@ -138,7 +143,7 @@ def main() -> None:
             s[2] += exc
     print(f"passes {passes_total} in {end - start} VBLs, late frames {late[-1] - late[0]}")
     if args.frames:
-        busy = [(p["total"] - p["routines"].get("wait_vbl", [0, 0, 0])[2], start + i * args.step,
+        busy = [(p["total"] - waited(p["routines"]), start + i * args.step,
                  p["routines"].get("input_poll", [0])[0] + p["routines"].get("input_poll_game", [0])[0]) for i, p in enumerate(pieces)]
         print(f"dearest pieces of {args.step} VBL(s) (busy cycles, VBL): " + ", ".join(f"{b:,} @{v}" for b, v, _ in sorted(busy, reverse=True)[:args.top]))
         one = [b for b, _, n in busy if n == 1]

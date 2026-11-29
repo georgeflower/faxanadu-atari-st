@@ -113,7 +113,12 @@ loading_text:
 no_memory:
     .asciz "\r\nNot enough memory: this program needs more than a 520 STFM has free.\r\nPress a key.\r\n"
 no_package:
-    .asciz "\r\nThe package file (A<area>P<palette>.DAT) is not next to the program.\r\nPress a key.\r\n"
+    .asciz "\r\nThe package file DATA\\A<area>P<palette>.DAT is missing.\r\nPress a key.\r\n"
+data_dirs:                                  | the folders the start-up tries, in order (Dsetpath), and a 0 at the end
+    .asciz "DATA"
+    .asciz "\\DATA"
+    .asciz "\\"
+    .byte 0
     .even
 
     .text
@@ -142,11 +147,18 @@ start:
     move.w #0x4A, -(%sp)
     trap #1                                 | Mshrink
     lea 12(%sp), %sp
-    move.w #0x5C00, -(%sp)                  | "\" on the stack
-    pea (%sp)
-    move.w #0x3B, -(%sp)
-    trap #1                                 | Dsetpath("\"): the data files are in the root of the disk; the desktop starts a program with its own folder
-    addq.l #8, %sp                          | as the current one (A:\AUTO when it is double clicked there; booting runs AUTO with the root)
+    lea data_dirs(%pc), %a4                 | the data files are in the folder DATA: it becomes the current folder, so the files open by their names
+1:  move.l %a4, -(%sp)                      | Dsetpath: "DATA" (booted, the program in AUTO with the root as the current folder, or a game folder with DATA
+    move.w #0x3B, -(%sp)                    | in it, as on a hard disk), else "\DATA" (double clicked in A:\AUTO, whose folder is then the current one),
+    trap #1                                 | else "\" (the old layout, the files in the root)
+    addq.l #6, %sp
+    tst.l %d0
+    bpl.s 3f                                | 0: set
+2:  tst.b (%a4)+
+    bne.s 2b
+    tst.b (%a4)
+    bne.s 1b
+3:
 .ifdef JUNK
     movea.l %a3, %a0                        | JUNK (test only): TOS 1.02 does not clear the memory behind the image
     adda.l #0x100+image_size, %a0
@@ -1553,51 +1565,28 @@ draw_spell:
     move.w (%a5)+, %d0
     add.w %d5, %d0
     move.w %d0, (%a0)+
-    movea.l pkg_ptr+PKG_MAGIC_IMAGES(%pc), %a3
     move.w %d4, %d0                         | the halves of it that are behind the background (CastMagic_CalculateVisibility, at the spell's place)
     move.w 8(%a2), %d1
     bsr.w behind_set
-    move.w behind_v(%pc), %d0
-    bne.s 10f
-8:  move.w (%a5)+, %d0
-    bmi.s 9f
-    lea spell_state(%pc), %a2
-    add.w 4(%a2), %d0
-    move.w 8(%a2), %d1                      | blit_tile clobbers d0-d7: the position comes from memory each time
-    sub.w camera(%pc), %d1
-    add.w (%a5)+, %d1
-    move.w (%a5)+, %d2
-    mulu.w #SPRITE_IMAGE_BYTES, %d2
-    lea (%a3,%d2.l), %a1
-    bsr.w blit_tile
-    bra.s 8b
-10: movea.l %a5, %a6                        | behind a pillar: the tiles go through behind_tile like the hero's (en_blit's registers)
-    movea.l en_nm(%pc), %a3
-    moveq #-1, %d6
+    movea.l %a5, %a6                        | the tiles with the enemies' blitter (the images are in its layout: st_convert.magic_anim_assets), or through
+    movea.l en_nm(%pc), %a3                 | behind_tile like the hero's when a half of the spell is behind a pillar
+    moveq #-1, %d6                          | (en_blit's constants are not made yet)
 11: move.w (%a6)+, %d0
     bmi.s 9f
     lea spell_state(%pc), %a2
     add.w 4(%a2), %d0
-    move.w 8(%a2), %d1
+    move.w 8(%a2), %d1                      | en_blit clobbers d0-d3: the position comes from memory each time
     sub.w camera(%pc), %d1
     add.w (%a6)+, %d1
     move.w (%a6)+, %d2
     mulu.w #SPRITE_IMAGE_BYTES, %d2
     movea.l pkg_ptr+PKG_MAGIC_IMAGES(%pc), %a1
     adda.l %d2, %a1
-    lea -40(%sp), %sp                       | the tile as en_blit has it (the 8 mask bytes, then 8 longs of plane bytes): the spells' images have a line's 5 bytes together
-    movea.l %sp, %a0
-    lea 8(%sp), %a2
-    moveq #7, %d3
-12: move.b (%a1)+, (%a0)+
-    move.b (%a1)+, (%a2)+
-    move.b (%a1)+, (%a2)+
-    move.b (%a1)+, (%a2)+
-    move.b (%a1)+, (%a2)+
-    dbra %d3, 12b
-    movea.l %sp, %a1
-    bsr.w behind_tile
-    lea 40(%sp), %sp
+    move.w behind_v(%pc), %d2
+    bne.s 12f
+    bsr.w en_blit
+    bra.s 11b
+12: bsr.w behind_tile
     bra.s 11b
 draw_spell_end:
 9:  movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5-%a6
@@ -1656,8 +1645,7 @@ draw_burst:
     move.w (%a1)+, %d6
     add.w %d5, %d6
     move.w %d6, (%a0)+
-    lea burst_buf(%pc), %a3                 | (the 16 images of burst_make: piece * 4 + the tile's place in the piece)
-    moveq #3, %d7
+    moveq #3, %d7                           | (burst_buf: the 16 images of burst_make, piece * 4 + the tile's place in the piece)
     move.w %d7, -(%sp)
 3:  move.w (%sp), %d7                       | the piece: bit 0 right, bit 1 bottom
     move.w 2(%sp), %d3
@@ -1678,19 +1666,22 @@ draw_burst:
     addq.w #2, %d0
 6:  addi.w #32, %d0                         | the pose: 32 + 2 * right + bottom
     add.w %d0, %d0
-    movea.l pkg_ptr+PKG_MAGIC_ANIM(%pc), %a5
-    move.w (%a5,%d0.w), %d0
-    adda.w %d0, %a5
-    addq.l #8, %a5                          | (past the box)
-7:  move.w (%a5)+, %d0
+    movea.l pkg_ptr+PKG_MAGIC_ANIM(%pc), %a6
+    move.w (%a6,%d0.w), %d0
+    adda.w %d0, %a6
+    addq.l #8, %a6                          | (past the box)
+    movea.l en_nm(%pc), %a3                 | the enemies' blitter (burst_buf is in its layout)
+    moveq #-1, %d6                          | (d7 was the piece: en_blit's constants are made again)
+7:  move.w (%a6)+, %d0
     bmi.s 8f
     add.w 2(%sp), %d0
     move.w (%sp), %d1
-    add.w (%a5)+, %d1
-    move.w (%a5)+, %d2
+    add.w (%a6)+, %d1
+    move.w (%a6)+, %d2
     mulu.w #SPRITE_IMAGE_BYTES, %d2
-    lea (%a3,%d2.l), %a1
-    bsr.w blit_tile                         | (clobbers d0-d7: the place is on the stack)
+    lea burst_buf(%pc), %a1
+    adda.l %d2, %a1
+    bsr.w en_blit                           | (clobbers d0-d3, a0-a2, a5 and its constants d4-d7: the place is on the stack)
     bra.s 7b
 8:  addq.l #4, %sp
     move.w (%sp), %d7
@@ -1730,7 +1721,8 @@ burst_make:
     movem.l (%sp)+, %d0-%d7/%a0-%a2
     rts
 
-| a0 = an image of a sprite tile (blit_tile's: 8 lines of a mask byte and four plane bytes), a1 = where its copy goes, d0: bit 0 mirrors it left-right, bit 1 turns it upside down.
+| a0 = an image of a sprite tile (en_blit's: the 8 mask bytes, then a long of the four plane bytes a line), a1 = where its copy goes, d0: bit 0 mirrors it
+| left-right, bit 1 turns it upside down.
 | Clobbers d1-d5 (not a0 and a1).
     .macro BREV                             | reverses the bits of each byte of d3 (d4 scratch)
     move.l %d3, %d4
@@ -1753,35 +1745,32 @@ burst_make:
     or.l %d4, %d3
     .endm
 burst_flip:
-    movem.l %d6/%a3/%a5, -(%sp)
-    moveq #0, %d1
+    moveq #0, %d1                           | the line
 1:  move.w %d1, %d2
     btst #1, %d0
     beq.s 2f
     moveq #7, %d2
     sub.w %d1, %d2                          | the line it goes to
-2:  move.w %d1, %d5
+2:  moveq #0, %d3
+    move.b (%a0,%d1.w), %d3                 | its mask byte
+    btst #0, %d0
+    beq.s 3f
+    BREV
+3:  move.b %d3, (%a1,%d2.w)
+    move.w %d1, %d5
     add.w %d5, %d5
     add.w %d5, %d5
-    add.w %d1, %d5                          | 5 bytes a line: the mask byte, then the four plane bytes
-    lea (%a0,%d5.w), %a3
-    move.w %d2, %d5
-    add.w %d5, %d5
-    add.w %d5, %d5
-    add.w %d2, %d5
-    lea (%a1,%d5.w), %a5
-    moveq #4, %d6
-3:  moveq #0, %d3
-    move.b (%a3)+, %d3
+    move.l 8(%a0,%d5.w), %d3                | its four plane bytes
     btst #0, %d0
     beq.s 4f
     BREV
-4:  move.b %d3, (%a5)+
-    dbra %d6, 3b
+4:  move.w %d2, %d5
+    add.w %d5, %d5
+    add.w %d5, %d5
+    move.l %d3, 8(%a1,%d5.w)
     addq.w #1, %d1
     cmpi.w #8, %d1
     blt.w 1b
-    movem.l (%sp)+, %d6/%a3/%a5
     rts
 
 | Area_ScrollTo and a new screen: the spell is gone and the interrupt counter starts again. Clobbers nothing.
@@ -2454,10 +2443,11 @@ mattock_sprites:
 | The shifter takes a new screen address at the start of a frame, so it is written BEFORE the wait: the screen just drawn is on show from this
 | VBL and the other one, which is drawn into next, is not. (Written after the wait, as it was, the screen being erased and drawn was the one
 | on show for the whole frame: the beam showed sprites half drawn or not at all, the hero, drawn last, most of all when many enemies came first.)
+| A pass that ends after the VBL waits for the next one (wait_shown): only then is the address taken and the other screen free.
 present_swap:
     movea.l %a4, %a0
     bsr.w show_screen
-    bsr.w wait_vbl
+    bsr.w wait_shown
     lea shown_offset(%pc), %a0
     move.w pending_offset(%pc), (%a0)
     lea shown_vtop(%pc), %a0

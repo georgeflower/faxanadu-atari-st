@@ -1,6 +1,6 @@
 | The save file (included by viewer.s, last of the code in .text). A saved game is the mantra: SAVE.SAV holds the mantra's characters and a line end (13, 10), the
 | text pw_encode makes from the state pw_build takes from the game. Loading reads the characters back through pw_decode and the caller runs mantra_apply, so a file
-| that was edited, cut or damaged is refused as a typed mantra would be. The file lies next to the program, like the .DAT files (a name without a path).
+| that was edited, cut or damaged is refused as a typed mantra would be. The file lies in DATA with the .DAT files (a name without a path: the start-up makes DATA the current folder).
 |
 | save_guru       the Guru's SHOW_PASSWORD: a box of two lines, Save to disk or Show mantra; d0.w = 1: show the mantra (chosen, or the disk would not take it)
 | save_title      CONTINUE on the title: with a SAVE.SAV, a box of Load game or Enter mantra; d0.w = 1: a game was read (pw_block holds it), 0: enter a mantra

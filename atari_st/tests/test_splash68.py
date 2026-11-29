@@ -234,7 +234,7 @@ class SplashTests(unittest.TestCase):
         run = Run(["VIEWER_DEFS=--defsym ENDING=1"], [], caps, "shots_splash_ending")
         last = run.shots[-1]
         l3 = last.at("sp_st", 24)
-        self.assertGreater(l3, 2200, "loop 3 began when the song ended (about 2310 passes)")
+        self.assertGreater(l3, 2100, "loop 3 began when the song ended (about 2310 passes; about 2160 with a 60 Hz TOS, where a late pass waits for the next VBL: present_swap's wait_shown)")
         self.assertLess(l3, 2331)
         self.assertEqual(last.at("sp_phase"), 1, "back at the title")
         self.check_title(last, 0)
@@ -256,7 +256,9 @@ class SplashTests(unittest.TestCase):
             self.assertEqual(shot.palette, words(self.ts.unpacked("OUTRO")[0]["palette"]))
             seen.add(loops[k])
         self.assertEqual(seen, {1, 2, 3}, "all three loops were compared")
-        self.assertLessEqual(last.long("late_frames") - last.long("sp_late0"), 40)
+        fifty = TOS.name.endswith("de.img") or os.environ.get("TOS_PAL") == str(TOS)          # (a 50 Hz TOS: the target's 160,256 cycles a frame)
+        self.assertLessEqual(last.long("late_frames") - last.long("sp_late0"), 40 if fifty else 200)    # (60 Hz: a pass over the 133,600 cycles of a frame now waits
+                                                                                                         # for the next VBL and is counted, present_swap's wait_shown)
 
 
 if __name__ == "__main__":

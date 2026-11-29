@@ -439,6 +439,32 @@ class GameTests(unittest.TestCase):
         self.assertEqual((shot.at("cur_area"), shot.at("cur_screen"), shot.at("hero_x"), shot.at("hero_y")), (0, 0, 16, 144), "fire chose the new game: Eolis screen 0")
         self.assertEqual(shot.raw("input_state", 396)[IN_MODE], 1, "and the main loop is polling as the game")
 
+    TITLE_ARGS = ["ALL=1", "AREA=0", "SCREEN=1", "VIEWER_DEFS=--defsym NEWGAME=1 --defsym MENU=1 --defsym NPCS=1 --defsym TITLE=3 --defsym HERO_X=1 --defsym JOYPAD=1"]
+
+    def test_on_the_title_left_and_right_on_the_stick_and_the_arrow_keys_move_the_cursor_and_return_takes_continue(self) -> None:
+        """START and CONTINUE stand side by side: a new press of Left or Right (stick or arrow key) moves the arrow to the other one, as Tab (Select) does;
+        held for 30 frames it moves once. Return (Start) then takes CONTINUE: the mantra's entry (it clears ent_len, poked to $55 before)."""
+        pokes = [(360, "joy", RIGHT), (364, "joy", 0), (390, "joy", LEFT), (430, "joy", 0),
+                 (440, "key", key(K_RIGHT)), (470, "key", key(K_RIGHT, False)), (480, "key", key(K_LEFT)), (484, "key", key(K_LEFT, False)),
+                 (500, "key", key(K_RIGHT)), (504, "key", key(K_RIGHT, False)), (510, "w:ent_len", 0x55),
+                 (520, "key", key(K_RETURN)), (524, "key", key(K_RETURN, False))]
+        run = tf.Run(self.TITLE_ARGS, pokes, [350, 380, 420, 465, 495, 515, 600], "shots_jp_title_lr")
+        self.assertEqual(run.shots[0].at("sp_phase"), 1, "the title is on show")
+        cursors = [s.at("sp_cursor") for s in run.shots[:6]]
+        self.assertEqual(cursors, [0, 1, 0, 1, 0, 1], "START, stick right, stick left held, right arrow held, left arrow, right arrow")
+        entry = run.shots[6]
+        self.assertEqual(entry.at("ent_len"), 0, "Return took CONTINUE: the mantra's entry began")
+        self.assertEqual(entry.at("sp_phase"), 1, "(from the title)")
+
+    def test_on_the_title_left_and_right_then_return_takes_new_game(self) -> None:
+        """The right arrow moves to CONTINUE, the stick's Left back to START, and Return starts the new game (Eolis screen 0)."""
+        pokes = [(360, "key", key(K_RIGHT)), (364, "key", key(K_RIGHT, False)), (400, "joy", LEFT), (404, "joy", 0),
+                 (440, "key", key(K_RETURN)), (444, "key", key(K_RETURN, False))]
+        run = tf.Run(self.TITLE_ARGS, pokes, [390, 430, 2300], "shots_jp_title_lr_new")
+        self.assertEqual([s.at("sp_cursor") for s in run.shots[:2]], [1, 0])
+        shot = run.shots[2]
+        self.assertEqual((shot.at("cur_area"), shot.at("cur_screen"), shot.at("hero_x"), shot.at("hero_y")), (0, 0, 16, 144), "Return chose the new game: Eolis screen 0")
+
 
 if __name__ == "__main__":
     unittest.main()

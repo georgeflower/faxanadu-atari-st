@@ -38,7 +38,7 @@ class CycleTests(unittest.TestCase):
         """The busy cycles of every VBL from start to end, the late frames, and those of the VBLs that hold one pass of the frame loop."""
         sym = ps.build(make_args)
         pieces, late = ps.run(TOS, sym, start, end, 1, pokes, ROOT / "build" / name)
-        busy = [p["total"] - p["routines"].get("wait_vbl", [0, 0, 0])[2] for p in pieces]
+        busy = [p["total"] - ps.waited(p["routines"]) for p in pieces]
         passes = [p["routines"].get("input_poll", [0])[0] + p["routines"].get("input_poll_game", [0])[0] for p in pieces]
         return busy, late[-1] - late[0], [b for b, n in zip(busy, passes) if n == 1]
 

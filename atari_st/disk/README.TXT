@@ -8,17 +8,19 @@ Keep this disk in the drive: the areas
 load from it. Boot from it: the game
 is in the AUTO folder and starts by
 itself (or run AUTO\FAXANADU.PRG).
+Its data is in the DATA folder.
 
-TITLE: Up/Down/Tab pick, fire/Return
+TITLE: Left/Right (stick or arrow
+keys) or Tab pick, fire/Return
 confirm. START begins the game.
 CONTINUE loads SAVE.SAV or takes a
 mantra.
 
 SAVING: a Guru asks: Save to disk or
 Show mantra (fire or Space takes, Alt =
-mantra). SAVE.SAV is the mantra as text
-on this disk, which must not be write
-protected (a Gotek image must be
+mantra). DATA\SAVE.SAV is the mantra as
+text on this disk, which must not be
+write protected (a Gotek image must be
 writable).
 
 KEYS: stick Up jumps, climbs, enters

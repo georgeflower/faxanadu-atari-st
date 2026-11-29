@@ -2,11 +2,13 @@
 """Make a 720 KB double-sided Atari ST floppy image (.st) holding the game: FAXANADU.PRG and its data files.
 
 The image is plain FAT12 as TOS writes it (80 tracks, 2 sides, 9 sectors of 512 bytes, 2 sectors a cluster, one root
-directory of 112 entries). A name with a folder, `AUTO/FAXANADU.PRG`, puts the file in that folder of the root (one level): TOS
-runs the programs of A:\\AUTO when it starts from the disk, with the root as the current folder, so the data files stay in the root.
+directory of 112 entries). A name with a folder, `AUTO/FAXANADU.PRG`, puts the file in that folder (folders in folders as well, `GAME/DATA/TOWN.DAT`): TOS
+runs the programs of A:\\AUTO when it starts from the disk, with the root as the current folder.
 A Gotek or HxC reads it as it is, and Hatari takes it as a floppy image.
 
     make_disk.py OUT.st FILE [FILE ...]        (each FILE is a path, stored under its upper-case 8.3 name; NAME=PATH stores PATH as NAME)
+    make_disk.py --game OUT.st PRG README DATA_FILE [DATA_FILE ...]
+                                               (the game's disk, `game_files`: AUTO\\FAXANADU.PRG, README.TXT in the root, the rest in DATA)
 
 A .TXT file is stored with DOS line ends (TOS's text viewer wants them).
 """
@@ -42,7 +44,7 @@ def short_name(name: str) -> bytes:
 
 
 def build_disk(files: list[tuple[str, bytes]], label: str = "FAXANADU", when: datetime.datetime | None = None) -> bytes:
-    """The image of a disk with `files` (name, contents) in its root directory, in the given order; `FOLDER/NAME` puts a file in a folder of the root."""
+    """The image of a disk with `files` (name, contents) in its root directory, in the given order; `FOLDER/NAME` puts a file in a folder."""
     when = when or datetime.datetime(2026, 1, 1)
     root_sectors = ROOT_ENTRIES * 32 // SECTOR
     data_start = RESERVED + FATS * PER_FAT + root_sectors
@@ -74,17 +76,16 @@ def build_disk(files: list[tuple[str, bytes]], label: str = "FAXANADU", when: da
     stamp_time = (when.hour << 11) | (when.minute << 5) | (when.second // 2)
     stamp_date = ((when.year - 1980) << 9) | (when.month << 5) | when.day
     root = (RESERVED + FATS * PER_FAT) * SECTOR
-    folders: dict[str, list[tuple[str, bytes]]] = {}
-    plain = []
+    tree: dict = {}                                                 # a folder: {NAME: contents or a folder}, in the order given
     for name, data in files:
-        folder, _, leaf = name.rpartition("/")
-        if folder:
-            if "/" in folder:
-                raise ValueError(f"{name!r}: one level of folders only")
-            folders.setdefault(folder.upper(), []).append((leaf, data))
-        else:
-            plain.append((name, data))
-    if len(plain) + len(folders) + 1 > ROOT_ENTRIES:
+        *path, leaf = name.split("/")
+        node = tree
+        for part in path:
+            node = node.setdefault(part.upper(), {})
+            if not isinstance(node, dict):
+                raise ValueError(f"{name!r}: {part} is a file")
+        node[leaf] = data
+    if len(tree) + 1 > ROOT_ENTRIES:
         raise DiskFull("too many files")
     image[root : root + 32] = (label.upper().ljust(11).encode("ascii")[:11] + b"\x08" + bytes(10)
                                + struct.pack("<HH", stamp_time, stamp_date) + bytes(6))
@@ -107,24 +108,37 @@ def build_disk(files: list[tuple[str, bytes]], label: str = "FAXANADU", when: da
         next_cluster += need
         return first
 
-    entries = []
-    for folder, inside in folders.items():                          # a folder: ".", ".." and its files, in clusters of its own (32 entries a cluster)
-        size = (2 + len(inside)) * 32
-        own = next_cluster
-        next_cluster += max(1, -(-size // cluster_bytes))
-        if next_cluster > clusters + 2:
-            raise DiskFull(f"{folder} does not fit")
-        listing = entry_bytes(b".".ljust(11), 0x10, own, 0) + entry_bytes(b"..".ljust(11), 0x10, 0, 0)
-        for leaf, data in inside:
-            listing += entry_bytes(short_name(leaf), 0x20, store(f"{folder}/{leaf}", data), len(data))
-        listing = listing.ljust(-(-size // cluster_bytes) * cluster_bytes, b"\0")
-        for k in range(len(listing) // cluster_bytes):
-            set_fat(own + k, own + k + 1 if k < len(listing) // cluster_bytes - 1 else 0xFFF)
-        at = (data_start + (own - 2) * PER_CLUSTER) * SECTOR
-        image[at : at + len(listing)] = listing
-        entries.append(entry_bytes(short_name(folder), 0x10, own, 0))
-    for name, data in plain:
-        entries.append(entry_bytes(short_name(name), 0x20, store(name, data), len(data)))
+    def entries_of(node: dict, prefix: str) -> list[bytes]:
+        """The directory entries of a folder's contents: its folders first (each in clusters of its own, 32 entries a cluster: ".", ".." and
+        its contents), then its files."""
+        nonlocal next_cluster
+        out = []
+        for name, inside in node.items():
+            if not isinstance(inside, dict):
+                continue
+            size = (2 + len(inside)) * 32
+            own = next_cluster
+            count = max(1, -(-size // cluster_bytes))
+            next_cluster += count
+            if next_cluster > clusters + 2:
+                raise DiskFull(f"{prefix}{name} does not fit")
+            parent = prefix_cluster[prefix]
+            prefix_cluster[prefix + name + "/"] = own
+            listing = entry_bytes(b".".ljust(11), 0x10, own, 0) + entry_bytes(b"..".ljust(11), 0x10, parent, 0)
+            listing += b"".join(entries_of(inside, prefix + name + "/"))
+            listing = listing.ljust(count * cluster_bytes, b"\0")
+            for k in range(count):
+                set_fat(own + k, own + k + 1 if k < count - 1 else 0xFFF)
+            at = (data_start + (own - 2) * PER_CLUSTER) * SECTOR
+            image[at : at + len(listing)] = listing
+            out.append(entry_bytes(short_name(name), 0x10, own, 0))
+        for name, data in node.items():
+            if not isinstance(data, dict):
+                out.append(entry_bytes(short_name(name), 0x20, store(prefix + name, data), len(data)))
+        return out
+
+    prefix_cluster = {"": 0}                                        # the root's ".." is cluster 0
+    entries = entries_of(tree, "")
     for entry, raw in enumerate(entries, 1):
         image[root + entry * 32 : root + entry * 32 + 32] = raw
     for f in range(FATS):
@@ -173,26 +187,42 @@ def read_disk(image: bytes) -> dict[str, bytes]:
     return files
 
 
+def dos_text(data: bytes) -> bytes:
+    return data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+
+
+def game_files(prg: bytes, readme: bytes, data: list[tuple[str, bytes]]) -> list[tuple[str, bytes]]:
+    """The files of the game's disk (`make disk`): the program in AUTO (TOS starts it at boot), README.TXT in the root and every other file (the packages,
+    TOWN.DAT, the title, the intro and the ending) in DATA, which the program makes its current folder at start-up (src/viewer.s, `data_dirs`); SAVE.SAV
+    is written there too."""
+    return [("AUTO/FAXANADU.PRG", prg), ("README.TXT", dos_text(readme))] + [("DATA/" + name.upper(), blob) for name, blob in data]
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) < 3:
+    game = argv[1:2] == ["--game"]
+    if game:
+        argv = argv[:1] + argv[2:]
+    if len(argv) < (5 if game else 3):
         print(__doc__)
         return 2
     out = Path(argv[1])
     files = []
-    for arg in argv[2:]:
+    if game:
+        files = game_files(Path(argv[2]).read_bytes(), Path(argv[3]).read_bytes(), [(Path(p).name, Path(p).read_bytes()) for p in argv[4:]])
+    for arg in argv[2:] if not game else []:
         name, _, path = arg.partition("=")
         if not path:
             name, path = Path(arg).name, arg
         data = Path(path).read_bytes()
         if name.upper().endswith(".TXT"):
-            data = data.replace(b"\r\n", b"\n").replace(b"\n", b"\r\n")
+            data = dos_text(data)
         files.append((name, data))
     image = build_disk(files, when=datetime.datetime.now())
     out.write_bytes(image)
-    used = sum(-(-len(d) // (PER_CLUSTER * SECTOR)) * PER_CLUSTER * SECTOR for _, d in files) + PER_CLUSTER * SECTOR * len({n.rpartition("/")[0] for n, _ in files} - {""})
+    used = sum(-(-len(d) // (PER_CLUSTER * SECTOR)) * PER_CLUSTER * SECTOR for _, d in files) + PER_CLUSTER * SECTOR * len({n.rsplit("/", k)[0] for n, _ in files for k in range(1, n.count("/") + 1)})
     print(f"Wrote {out}: {len(files)} files, {used // 1024} KB of {TOTAL_SECTORS * SECTOR // 1024} KB used")
     for name, data in sorted(files, key=lambda f: -len(f[1])):
-        print(f"  {name:<13}{len(data):>8} bytes")
+        print(f"  {name:<18}{len(data):>8} bytes")
     return 0
 
 

@@ -25,8 +25,9 @@ MAIN_SRC := $(SRC_DIR)/main.s
 # main.s .includes the other modules, so one assembler run covers them all.
 SOURCES := $(wildcard $(SRC_DIR)/*.s)
 
-.DEFAULT_GOAL := all
-.PHONY: all disk viewerdisk startdisk check pcheck clean
+# `make` with no target builds the game's disk (below); `make all` builds the start-up check, build/FAXANADU.PRG.
+.DEFAULT_GOAL := disk
+.PHONY: all disk viewerdisk diskbuild startdisk check pcheck clean
 
 all: $(PRG)
 
@@ -45,16 +46,19 @@ $(BIN): $(ELF)
 $(PRG): $(BIN) $(TOOLS_DIR)/make_prg.py
 	$(PYTHON) $(TOOLS_DIR)/make_prg.py $< $@
 
-# The game's disk: a 720 KB floppy image for a Gotek, a real drive or an emulator. The program (FAXANADU.PRG on the disk) starts with the title
-# screen. Every area (WORLD: all of them, the buildings come with the doors) and every package the doors, edges and temples ask for goes on it, with README.TXT.
+# The game's disk: a 720 KB floppy image for a Gotek, a real drive or an emulator, and the only thing `make` and `make disk` leave in build/: the
+# program, its data and what they are made from go to build/obj/ (a viewer build of its own, so the test builds' build/VIEWER.PRG is not touched).
+# The program (AUTO\FAXANADU.PRG on the disk, which starts with the title screen) is in AUTO, README.TXT in the root and every other file in DATA
+# (make_disk.py --game). Every area (WORLD: all of them, the buildings come with the doors) and every package the doors, edges and temples ask for goes on it.
 # `make disk` and `make viewerdisk` are the same thing (viewerdisk is the old name); tests/test_disk.py checks what is on it.
 DISK_WORLD := 1,2,3,5,6,7
 DISK_DEFS := --defsym MENU=1 --defsym SPLASH=1 --defsym NPCS=1 --defsym NEWGAME=1 --defsym JOYPAD=1
-disk viewerdisk: override VIEWER_DEFS += $(DISK_DEFS)
-disk viewerdisk: override ALL = 1
-disk viewerdisk: override WORLD = $(DISK_WORLD)
-disk viewerdisk: viewer
-	$(PYTHON) $(TOOLS_DIR)/make_disk.py $(DISK) AUTO/FAXANADU.PRG=$(VIEWER_PRG) disk/README.TXT $(wildcard $(BUILD_DIR)/*.DAT)
+DISK_OBJ := $(BUILD_DIR)/obj
+diskbuild:
+	$(MAKE) --no-print-directory viewer BUILD_DIR=$(DISK_OBJ) ALL=1 WORLD=$(DISK_WORLD) VIEWER_DEFS="$(VIEWER_DEFS) $(DISK_DEFS)"
+disk viewerdisk: diskbuild
+	$(PYTHON) $(TOOLS_DIR)/make_disk.py --game $(DISK) $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)
+	@echo "The disk image: $(DISK)"
 
 # the start-up check (src/main.s, 16 colour bars) on a disk
 startdisk: all
