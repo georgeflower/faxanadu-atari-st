@@ -23,8 +23,10 @@ import test_save as ts  # noqa: E402  (the drive with a SAVE.SAV, the picture of
 import test_viewer as tv  # noqa: E402  (the boxes of text)
 
 import password_model as pm  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
-NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file()
+NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file()
 ESC, UP_KEY, DOWN_KEY, RETURN, TAB = 0x01, 0x48, 0x50, 0x1C, 0x0F
 IN_QUIT = "b:input_state+262"
 

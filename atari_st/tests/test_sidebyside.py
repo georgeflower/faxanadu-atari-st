@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import sidebyside as sb  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 TOS = Path(os.environ.get("TOS", ""))
@@ -43,7 +45,7 @@ class CompareTests(unittest.TestCase):
         self.assertEqual(sb.compare(rom, port)["first"]["x"], (3, 3, 3, 4))
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("node") and shutil.which("m68k-linux-gnu-as") and TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("node") and shutil.which(m68k("as")) and TOS.is_file(),
                      "needs the ROM, node (tools/refnes), hatari, the m68k binutils and a TOS image (TOS)")
 class SideBySideTests(unittest.TestCase):
     def test_the_port_plays_a_fight_as_the_rom_does_pass_for_pass(self) -> None:

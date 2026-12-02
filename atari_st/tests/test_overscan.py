@@ -11,12 +11,14 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROOT = Path(__file__).resolve().parents[1]
 TOS = Path(os.environ.get("TOS_PAL", ""))
 
 
-@unittest.skipUnless(shutil.which("hatari") and TOS.is_file() and shutil.which("m68k-linux-gnu-as"),
+@unittest.skipUnless(shutil.which("hatari") and TOS.is_file() and shutil.which(m68k("as")),
                      "needs hatari, the m68k binutils and TOS_PAL (a German EmuTOS image)")
 class OverscanTests(unittest.TestCase):
     def test_the_bottom_border_is_removed_every_frame(self) -> None:

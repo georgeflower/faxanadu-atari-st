@@ -16,9 +16,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import test_mattock as tm  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 
-@unittest.skipUnless(tm.ROM.is_file() and tm.shutil.which("hatari") and tm.shutil.which("m68k-linux-gnu-as") and tm.shutil.which("ca65") and tm.tv.TOS.is_file(),
+@unittest.skipUnless(tm.ROM.is_file() and tm.shutil.which("hatari") and tm.shutil.which(m68k("as")) and tm.shutil.which("ca65") and tm.tv.TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class PresentTests(unittest.TestCase):
     run_multi = tm.MattockTests.run_multi

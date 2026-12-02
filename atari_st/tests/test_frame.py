@@ -12,11 +12,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
-AS, LD, NM = "m68k-linux-gnu-as", "m68k-linux-gnu-ld", "m68k-linux-gnu-nm"
+AS, LD, NM = m68k("as"), m68k("ld"), m68k("nm")
 TOS = Path(os.environ.get("TOS") or os.environ.get("TOS_PAL") or "")
 
 LOAD = 0x10000
@@ -51,7 +53,7 @@ class InputTests(unittest.TestCase):
         subprocess.run([AS, "-m68000", "-I", str(ROOT / "src"), "-o", str(tmp / "t.o"), str(source)], check=True, capture_output=True)
         subprocess.run([LD, "-T", str(ROOT / "link.ld"), "-nostdlib", "-e", "0", "-o", str(tmp / "t.elf"), str(tmp / "t.o")],
                        check=True, capture_output=True)
-        subprocess.run(["m68k-linux-gnu-objcopy", "-O", "binary", str(tmp / "t.elf"), str(tmp / "t.bin")], check=True)
+        subprocess.run([m68k("objcopy"), "-O", "binary", str(tmp / "t.elf"), str(tmp / "t.bin")], check=True)
         cls.image = (tmp / "t.bin").read_bytes()
         names = subprocess.run([NM, str(tmp / "t.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         cls.sym = {line.split()[2]: int(line.split()[0], 16) + LOAD for line in names if len(line.split()) == 3}

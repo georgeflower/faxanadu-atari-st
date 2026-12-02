@@ -10,6 +10,8 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -26,7 +28,7 @@ FIGHT_INVINCIBLE = 0x100   # Eolis screen 4's fights: the hero faces left at x 2
 START_DELAY = 20           # the VBLs the program takes to unpack the hero's data and make his images before its frame counter starts (hero.s): the scenes' times are from the start of the game
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class ViewerTests(unittest.TestCase):
     def run_viewer(self, area: int, screen: int, camera: int, hero: str, hud: str, hud2: str) -> bytes:
@@ -95,7 +97,7 @@ class ViewerTests(unittest.TestCase):
         import st_convert as sc
 
         subprocess.run(["make", "-C", str(ROOT), "viewer"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_move"
@@ -455,7 +457,7 @@ class ViewerTests(unittest.TestCase):
         import st_convert as sc
 
         subprocess.run(["make", "-C", str(ROOT), "viewer"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_hud"
@@ -508,7 +510,7 @@ class ViewerTests(unittest.TestCase):
         import st_convert as sc
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", "VIEWER_DEFS=--defsym NO_ENEMIES=1"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_scroll"
@@ -588,7 +590,7 @@ class ViewerTests(unittest.TestCase):
         hero_start = "144,192,0,255,0,0,1" if down else "144,0,0,255,0,0,1"
         subprocess.run(["make", "-C", str(ROOT), "viewer", "AREA=1", f"SCREEN={start}", f"CAMERA={8 if down else 0}", f"HERO={hero_start}",
                         "VIEWER_DEFS=--defsym NO_PHYSICS=1"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_vscroll"
@@ -644,7 +646,7 @@ class ViewerTests(unittest.TestCase):
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", "AREA=0", "SCREEN=1", "CAMERA=8", "HERO=144,100,0,255,0,0,1",
                         "VIEWER_DEFS=--defsym NO_PHYSICS=1"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_camera"
@@ -680,7 +682,7 @@ class ViewerTests(unittest.TestCase):
         import hatari_shot as hs
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", "AREA=0", "SCREEN=1", "CAMERA=8", "HERO=144,40,0,255,0,0,1"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_jump"
@@ -732,7 +734,7 @@ class ViewerTests(unittest.TestCase):
         import hero_physics as hp
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", "AREA=2", "SCREEN=0", "CAMERA=8", f"HERO=32,170,0,255,0,0,{left}", "VIEWER_DEFS=--defsym NO_ENEMIES=1"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / f"shots_ladder{left}"
@@ -807,7 +809,7 @@ class ViewerTests(unittest.TestCase):
         import st_convert as sc
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", "AREA=0", "SCREEN=1", "CAMERA=8", "HERO=144,144,0,255,0,0,1"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_attack"
@@ -854,7 +856,7 @@ class ViewerTests(unittest.TestCase):
         import st_convert as sc
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", "ALL=1", "SCREEN=0", "HERO=192,144,0,255,0,0,1"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_door"
@@ -894,7 +896,7 @@ class ViewerTests(unittest.TestCase):
         subprocess.run(["make", "-C", str(ROOT), "viewer", "ALL=1", "AREA=6", "SCREEN=12", "HERO=128,64,0,255,0,0,1", "VIEWER_DEFS=--defsym NO_ENEMIES=1"],
                        check=True, capture_output=True)
         self.assertTrue((ROOT / "build" / "A6P13.DAT").is_file())
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / "shots_palette_door"
@@ -928,7 +930,7 @@ class ViewerTests(unittest.TestCase):
         import hatari_shot as hs
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", *make_args], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / name

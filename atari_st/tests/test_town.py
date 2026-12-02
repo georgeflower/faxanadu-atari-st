@@ -17,6 +17,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 import test_viewer as tv  # noqa: E402  (borrowed: the scene runner and the picture helpers; the class itself is not imported, so its tests do not run here)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 START = 204         # the VBL (counted from the start of the harness run, TOS's boot included) in which the first message's timer is 0: the script starts in the loop's 20th pass
 MARGIN = 16         # A is pressed this many frames after the page is complete
@@ -96,7 +98,7 @@ def presses(plan: list[dict], first: int = 0, start: int = START) -> list[tuple[
     return out
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class TownTests(unittest.TestCase):
     run_scenario = tv.ViewerTests.run_scenario

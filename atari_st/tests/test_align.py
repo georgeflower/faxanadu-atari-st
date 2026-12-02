@@ -11,10 +11,13 @@ import shutil
 import subprocess
 import unittest
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROOT = Path(__file__).resolve().parents[1]
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
-NEEDS = ROM.is_file() and shutil.which("ca65") and shutil.which("m68k-linux-gnu-as")
+NEEDS = ROM.is_file() and shutil.which("ca65") and shutil.which(m68k("as"))
 
 DISK_DEFS = "--defsym MENU=1 --defsym SPLASH=1 --defsym NPCS=1 --defsym NEWGAME=1 --defsym JOYPAD=1"
 DATA_WORDS = {".word", ".long", ".short", ".hword", ".int", ".2byte", ".4byte"}
@@ -53,7 +56,7 @@ class AlignmentTests(unittest.TestCase):
         subprocess.run(["make", "-C", str(ROOT), "viewer", "ALL=1", "WORLD=1,2,3,5,6,7", f"VIEWER_DEFS={DISK_DEFS}"], check=True, capture_output=True)
         listing = (ROOT / "build" / "viewer.lst").read_text(encoding="utf-8", errors="replace")
         self.assertEqual(odd_places(listing), [])
-        sections = subprocess.run(["m68k-linux-gnu-objdump", "-h", str(ROOT / "build" / "viewer.o")], check=True, capture_output=True, text=True).stdout
+        sections = subprocess.run([m68k("objdump"), "-h", str(ROOT / "build" / "viewer.o")], check=True, capture_output=True, text=True).stdout
         for name, size, align in re.findall(r"^\s*\d+ (\S+)\s+([0-9a-f]{8})\s+\S+\s+\S+\s+\S+\s+2\*\*(\d+)$", sections, re.M):
             if name in (".text.boot", ".bss") or int(size, 16) == 0:
                 continue                                       # (the boot jump is first, at 0)

@@ -31,6 +31,8 @@ ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 import test_mattock as tm  # noqa: E402
 import test_viewer as tv  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 E_BOLT, E_RIPASHEIKU = 0x0A, 0x2D
 GEAR = (2, 2, 3)                                            # large shield, chain mail... (armour, shield, weapon) as the side-by-side segments of the bosses
@@ -83,7 +85,7 @@ class BoltInTheRomTests(unittest.TestCase):
         self.assertGreater(sum(1 for f in data["frames"] if f["spell"][0] == 0), 30, "the Deluge was cast")
 
 
-@unittest.skipUnless(tm.ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file(),
+@unittest.skipUnless(tm.ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class BossMagicTests(unittest.TestCase):
     run_multi = tm.MattockTests.run_multi

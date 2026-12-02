@@ -1,9 +1,14 @@
 BUILD_DIR := build
 SRC_DIR := src
 TOOLS_DIR := tools
-PYTHON ?= python3
+# Python 3: python3 where it has that name, else python (Windows, MSYS2). PYTHON=... picks another.
+PYTHON ?= $(or $(if $(shell command -v python3 2>/dev/null),python3),$(if $(shell command -v python 2>/dev/null),python),python3)
 
-TOOLCHAIN_PREFIX ?= m68k-linux-gnu-
+# The m68k GNU binutils: Debian/Ubuntu/WSL call them m68k-linux-gnu-*, Arch (m68k-elf-binutils, AUR) and
+# most hand-built cross tools m68k-elf-*. The first one installed is taken; TOOLCHAIN_PREFIX=... picks another.
+# Exported, so the Python tools and the tests use the same ones (tools/toolchain.py).
+TOOLCHAIN_PREFIX ?= $(or $(if $(shell command -v m68k-linux-gnu-as 2>/dev/null),m68k-linux-gnu-),$(if $(shell command -v m68k-elf-as 2>/dev/null),m68k-elf-),m68k-linux-gnu-)
+export TOOLCHAIN_PREFIX
 AS := $(TOOLCHAIN_PREFIX)as
 LD := $(TOOLCHAIN_PREFIX)ld
 OBJCOPY := $(TOOLCHAIN_PREFIX)objcopy

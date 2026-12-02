@@ -10,11 +10,14 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROOT = Path(__file__).resolve().parents[1]
-AS = "m68k-linux-gnu-as"
-LD = "m68k-linux-gnu-ld"
-OBJCOPY = "m68k-linux-gnu-objcopy"
+AS = m68k("as")
+LD = m68k("ld")
+OBJCOPY = m68k("objcopy")
 
 STUB_BASE = 0x400
 LOAD = 0x10000          # where the image is loaded; the real one sits behind a 256-byte basepage

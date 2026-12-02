@@ -29,9 +29,11 @@ sys.path.insert(0, str(ROOT / "tests"))
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 import test_viewer as tv  # noqa: E402  (the TOS image)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 HARNESS = ROM.is_file() and shutil.which("node") and (ROOT / "tools" / "refnes" / "node_modules").exists()
-HATARI = HARNESS and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file()
+HATARI = HARNESS and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file()
 
 # (area, region, screen, ladder column, the floor's y under it): every ladder whose bottom is one block over his head (found by scanning the maps)
 # that has room to jump under it; 5/27 and 2/60 have a ceiling beside the ladder, so only a block's width there jumps at all.
@@ -127,7 +129,7 @@ class Port:
         defs = "--defsym NO_ENEMIES=1" + (" --defsym JOYPAD=1" if joypad else "")
         subprocess.run(["make", "-C", str(ROOT), "viewer", "ALL=1", f"AREA={area}", f"SCREEN={screen}", f"HERO={x0},{y},0,255,0,0,1", "HUD=16,0,0,0,0",
                         f"VIEWER_DEFS={defs}"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         self.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         self.work = ROOT / "build" / f"shots_ladderjump{area}_{screen}_{int(joypad)}"

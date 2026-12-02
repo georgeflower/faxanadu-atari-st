@@ -22,8 +22,10 @@ import test_town as tt  # noqa: E402  (the message model: when a message's last 
 import test_viewer as tv  # noqa: E402  (the scene runner and the picture helpers)
 
 import password_model as pm  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
-NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file()
+NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file()
 
 # the state the Guru scenes poke into the game: every kind of entry the mantra holds
 POKED = pm.State(spawn=1, title=4, special_items=0x45, quests=0x03, weapon=1, armor=0, shield=1, magic=3, item=5,

@@ -26,7 +26,13 @@ The plan is in `PLAN.md`, and `AGENTS.md` has everything else.
 
 ## Build
 
-You need `binutils-m68k-linux-gnu`, Python 3 and `make`.
+You need Python 3, `make` and the GNU m68k binutils (`as`, `ld`, `objcopy`, `nm`). The Makefile finds them by itself under either name they come with, and the tools and tests use the same ones:
+
+- **Debian, Ubuntu, and Windows with WSL**: `sudo apt install make python3 binutils-m68k-linux-gnu` (`m68k-linux-gnu-*`). On Windows, install WSL with Ubuntu once (`wsl --install -d Ubuntu` in PowerShell), then work in its shell; clone the repository inside WSL, not under `/mnt/c`.
+- **Arch Linux**: `m68k-elf-binutils` from the AUR (`m68k-elf-*`).
+- **Any other m68k GNU binutils** (built by hand, macOS, another distribution): give the prefix, for example `make TOOLCHAIN_PREFIX=m68k-elf-` or `make TOOLCHAIN_PREFIX=/opt/cross/bin/m68k-elf-`. The `m68k-atari-mint` binutils 2.30 are too old (they refuse the source's `.section` lines).
+
+Python is `python3`, or `python` where only that exists; `make PYTHON=...` picks another. The build runs in a Unix shell (Linux, WSL, macOS): the Makefile uses `mkdir -p`, `cmp` and `git`, which PowerShell and `cmd.exe` do not have.
 
     cd atari_st
     make            # build/Fax###.st, the game's 720 KB disk image for a Gotek (the same as make disk)

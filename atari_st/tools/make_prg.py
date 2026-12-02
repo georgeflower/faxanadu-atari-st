@@ -5,6 +5,9 @@ import argparse
 import struct
 import subprocess
 from pathlib import Path
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 HEADER_MAGIC = 0x601A
 HEADER_SIZE = 0x1C
@@ -65,7 +68,7 @@ def main() -> None:
     parser.add_argument("--check", dest="check", type=Path)
     parser.add_argument("--elf", type=Path, help="the linked ELF, for --bss-from")
     parser.add_argument("--bss-from", help="a symbol of --elf: the image from there on is zeros (a buffer) and is not stored in the file")
-    parser.add_argument("--nm", default="m68k-linux-gnu-nm")
+    parser.add_argument("--nm", default=m68k("nm"))
     args = parser.parse_args()
 
     if args.check is not None:

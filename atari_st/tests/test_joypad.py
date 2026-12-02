@@ -24,8 +24,10 @@ ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 import test_flow as tf  # noqa: E402  (the Run helper: a build, Hatari, pokes and captures)
 import test_frame as tfr  # noqa: E402  (the input parser on machine68k)
 import test_viewer as tv  # noqa: E402  (the TOS image)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
-NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file()
+NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file()
 UP, DOWN, LEFT, RIGHT, FIRE = 1, 2, 4, 8, 0x80                      # the stick byte
 N_A, N_B, N_SELECT, N_START, N_UP, N_DOWN, N_LEFT, N_RIGHT = 0x80, 0x40, 0x20, 0x10, 0x08, 0x04, 0x02, 0x01     # the NES pad
 K_UP, K_DOWN, K_LEFT, K_RIGHT, K_SPACE, K_ALT, K_RETURN, K_TAB, K_ESC = 0x48, 0x50, 0x4B, 0x4D, 0x39, 0x38, 0x1C, 0x0F, 0x01
@@ -93,11 +95,11 @@ class MappingTests(unittest.TestCase):
         cls.tmp = tempfile.TemporaryDirectory()
         tmp = Path(cls.tmp.name)
         (tmp / "t.s").write_text('    .text\n    .include "frame.s"\n', encoding="utf-8")
-        subprocess.run(["m68k-linux-gnu-as", "-m68000", "--defsym", "JOYPAD=1", "-I", str(ROOT / "src"), "-o", str(tmp / "t.o"), str(tmp / "t.s")], check=True, capture_output=True)
-        subprocess.run(["m68k-linux-gnu-ld", "-T", str(ROOT / "link.ld"), "-nostdlib", "-e", "0", "-o", str(tmp / "t.elf"), str(tmp / "t.o")], check=True, capture_output=True)
-        subprocess.run(["m68k-linux-gnu-objcopy", "-O", "binary", str(tmp / "t.elf"), str(tmp / "t.bin")], check=True)
+        subprocess.run([m68k("as"), "-m68000", "--defsym", "JOYPAD=1", "-I", str(ROOT / "src"), "-o", str(tmp / "t.o"), str(tmp / "t.s")], check=True, capture_output=True)
+        subprocess.run([m68k("ld"), "-T", str(ROOT / "link.ld"), "-nostdlib", "-e", "0", "-o", str(tmp / "t.elf"), str(tmp / "t.o")], check=True, capture_output=True)
+        subprocess.run([m68k("objcopy"), "-O", "binary", str(tmp / "t.elf"), str(tmp / "t.bin")], check=True)
         cls.image = (tmp / "t.bin").read_bytes()
-        names = subprocess.run(["m68k-linux-gnu-nm", str(tmp / "t.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        names = subprocess.run([m68k("nm"), str(tmp / "t.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         cls.sym = {line.split()[2]: int(line.split()[0], 16) + tfr.LOAD for line in names if len(line.split()) == 3}
         cls.helper = tfr.InputTests("test_joystick_one_makes_the_pad")      # (borrowed: its machine, call and feed)
         cls.helper.m, cls.helper.image, cls.helper.sym = m, cls.image, cls.sym

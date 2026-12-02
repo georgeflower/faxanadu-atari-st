@@ -14,6 +14,8 @@ import subprocess
 import sys
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -21,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 TOS = Path(os.environ.get("TOS") or os.environ.get("TOS_PAL") or "")
 
-NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and TOS.is_file()
+NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and TOS.is_file()
 
 UP, DOWN, FIRE = 1, 2, 0x80
 
@@ -33,7 +35,7 @@ class Run:
         import hatari_shot as hs
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", *make_args], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         self.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / name

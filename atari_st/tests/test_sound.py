@@ -18,10 +18,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import build_sound as bs  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 TOS = Path(os.environ.get("TOS") or os.environ.get("TOS_PAL") or "")
-AS, LD, NM = "m68k-linux-gnu-as", "m68k-linux-gnu-ld", "m68k-linux-gnu-nm"
+AS, LD, NM = m68k("as"), m68k("ld"), m68k("nm")
 LOAD = 0x10000
 BIN_AT = 0x100000
 SONG_AT = 0x180000
@@ -341,7 +343,7 @@ class PlayerTests(unittest.TestCase):
         subprocess.run([AS, "-m68000", "-I", str(ROOT / "src"), "-o", str(tmp / "t.o"), str(source)], check=True, capture_output=True)
         subprocess.run([LD, "-T", str(ROOT / "link.ld"), "-nostdlib", "-e", "0", "-o", str(tmp / "t.elf"), str(tmp / "t.o")],
                        check=True, capture_output=True)
-        subprocess.run(["m68k-linux-gnu-objcopy", "-O", "binary", str(tmp / "t.elf"), str(tmp / "t.bin")], check=True)
+        subprocess.run([m68k("objcopy"), "-O", "binary", str(tmp / "t.elf"), str(tmp / "t.bin")], check=True)
         cls.image = (tmp / "t.bin").read_bytes()
         names = subprocess.run([NM, str(tmp / "t.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         cls.sym = {line.split()[2]: int(line.split()[0], 16) + LOAD for line in names if len(line.split()) == 3}
@@ -608,7 +610,7 @@ class EngineInTheRomTests(unittest.TestCase):
         self.assertGreater(taken_over, 10, "and some took over a running effect")
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class ViewerSoundTests(unittest.TestCase):
     def test_the_viewer_plays_the_songs_of_the_rom(self) -> None:

@@ -13,6 +13,8 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
@@ -193,7 +195,7 @@ class TilteExplosionInTheRomTests(unittest.TestCase):
             self.assertEqual(end["phase"], 1, "the missile phase: it flew its curve to the end")
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class DeathEffectOnTheStTests(unittest.TestCase):
     """Eolis screen 4, the hero at 240 facing left with Death chosen (MAGIC=3), the second Zozura taken away, the first given one hit point and hit at VBL 317 (the
@@ -257,7 +259,7 @@ class DeathEffectOnTheStTests(unittest.TestCase):
         self.assertGreaterEqual(seen_blank, 1, "and not drawn in between")
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class TilteExplosionOnTheStTests(unittest.TestCase):
     """Eolis screen 4 as in `ViewerTests.magic_fight` (the hero at 85 facing right, Tilte chosen, cast at VBL 398 at the Zozura in slot 6, the hour glass holding the
@@ -332,7 +334,7 @@ class RespawnInTheRomTests(unittest.TestCase):
         self.assertEqual([r["there"] for r in rows], [False, False, False, True, False, False, False, True, False])
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class RespawnOnTheStTests(unittest.TestCase):
     def test_the_enemies_of_a_screen_are_all_there_again_after_leaving_and_coming_back(self) -> None:

@@ -21,8 +21,10 @@ ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 import test_flow as tf  # noqa: E402  (the Run helper)
 import test_viewer as tv  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
-NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file()
+NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file()
 NODE = shutil.which("node") and (ROOT / "tools" / "refnes" / "node_modules").is_dir()
 RETURN, ESC = 0x1C, 0x01
 IN_QUIT = "b:input_state+262"

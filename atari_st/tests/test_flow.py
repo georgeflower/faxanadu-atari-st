@@ -18,8 +18,10 @@ sys.path.insert(0, str(ROOT / "tests"))
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 import test_viewer as tv  # noqa: E402  (the TOS image, the boxes of text)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
-NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file()
+NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file()
 UP, DOWN, LEFT, RIGHT, FIRE = 1, 2, 4, 8, 0x80
 
 
@@ -43,7 +45,7 @@ class Run:
         import hatari_shot as hs
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", *make_args], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         self.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / name

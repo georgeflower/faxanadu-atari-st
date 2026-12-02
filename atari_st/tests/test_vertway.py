@@ -27,9 +27,11 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
 import test_viewer as tv  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 HARNESS = tv.ROM.is_file() and shutil.which("node") and (ROOT / "tools" / "refnes" / "node_modules").exists()
-HATARI = HARNESS and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and tv.TOS.is_file()
+HATARI = HARNESS and shutil.which("hatari") and shutil.which(m68k("as")) and tv.TOS.is_file()
 
 # (the ROM's case, the stick byte for the port: 1 up, 2 down)
 CASES = [({"screen": 12, "x": 208, "y": 16, "walk": "up", "hold": 200, "frames": 120}, 1),
@@ -83,7 +85,7 @@ class Port:
 
         subprocess.run(["make", "-C", str(ROOT), "viewer", "ALL=1", "AREA=1", f"SCREEN={screen}", f"HERO={x},{y},0,255,0,0,1", "HUD=16,0,0,0,0",
                         "VIEWER_DEFS=--defsym NO_ENEMIES=1"], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (ROOT / "build" / "viewer.bin").read_bytes()
         work = ROOT / "build" / f"shots_vertway{screen}"

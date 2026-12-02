@@ -15,6 +15,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import profile_scene as ps  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
@@ -31,7 +33,7 @@ def pal_tos() -> Path | None:
 TOS = pal_tos()
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and TOS,
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and TOS,
                      "needs the ROM, cc65, hatari, the m68k binutils and a 50 Hz TOS image (TOS_PAL, or etos...de.img beside TOS)")
 class CycleTests(unittest.TestCase):
     def frames(self, make_args: list[str], start: int, end: int, pokes: list[tuple[int, str, int]], name: str) -> tuple[list[int], int, list[int]]:

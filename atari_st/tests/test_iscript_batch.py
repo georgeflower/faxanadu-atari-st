@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 import test_viewer as tv  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 INV_BYTES, BJ_STATE, BO_SIZE, TRACE = 38, 58, 92, 16
 POLICY = {"A": 1, "BA": 2, "SA": 3}
@@ -82,7 +84,7 @@ def model_key(raw: bytes) -> dict:
             "lists": lists, "selected": [w[3], inv[34], inv[35], w[4], inv[36]]}
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class IScriptBatchTests(unittest.TestCase):
     run_scenario = tv.ViewerTests.run_scenario

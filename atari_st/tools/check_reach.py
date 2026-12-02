@@ -14,6 +14,8 @@ import re
 import subprocess
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 LTAB = re.compile(r"^\s*ltab\s+([A-Za-z_][A-Za-z0-9_]*)\s*,")
 
@@ -88,7 +90,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("elf", type=Path)
     parser.add_argument("sources", type=Path, nargs="+")
-    parser.add_argument("--nm", default="m68k-linux-gnu-nm")
+    parser.add_argument("--nm", default=m68k("nm"))
     parser.add_argument("--text-base", default="game_start", help="the symbol at the start of .text in the listing")
     parser.add_argument("--listing", type=Path, help="the assembler listing of main.s (as -al=FILE)")
     args = parser.parse_args()

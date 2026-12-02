@@ -12,8 +12,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import password_model as pm  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
-AS, LD, OBJCOPY = "m68k-linux-gnu-as", "m68k-linux-gnu-ld", "m68k-linux-gnu-objcopy"
+AS, LD, OBJCOPY = m68k("as"), m68k("ld"), m68k("objcopy")
 LOAD = 0x10000
 STACK = 0x7F000
 INPUT, OUTPUT, RESULT, MODE = 0x2100, 0x2200, 0x2010, 0x2000

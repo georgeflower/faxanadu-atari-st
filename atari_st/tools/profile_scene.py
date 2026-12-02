@@ -23,6 +23,8 @@ import shutil
 import subprocess
 import sys
 from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -31,7 +33,7 @@ FRAME = 160_256
 
 def build(make_args: list[str]) -> dict[str, int]:
     subprocess.run(["make", "-C", str(ROOT), "viewer", *make_args], check=True, capture_output=True)
-    nm = subprocess.run(["m68k-linux-gnu-nm", "-n", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.splitlines()
+    nm = subprocess.run([m68k("nm"), "-n", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.splitlines()
     return {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
 
 

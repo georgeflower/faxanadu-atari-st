@@ -15,12 +15,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 import test_viewer as tv  # noqa: E402  (borrowed: the scene runner and the picture helpers; the class itself is not imported)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 TRUNK = ["ALL=1", "AREA=1", "SCREEN=12", "HERO=40,160,0,255,0,0,1", "WORLD=1", "HUD=80,80,0,0,0", "VIEWER_DEFS=--defsym NO_ENEMIES=1"]
 WALL = {10 * 16 + 3: 0x63, 11 * 16 + 3: 0x63}
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class MattockTests(unittest.TestCase):
     run_scenario = tv.ViewerTests.run_scenario
@@ -48,7 +50,7 @@ class MattockTests(unittest.TestCase):
         import hatari_shot as hs
 
         subprocess.run(["make", "-C", str(tv.ROOT), "viewer", *make_args], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(tv.ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(tv.ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         image = (tv.ROOT / "build" / "viewer.bin").read_bytes()
         work = tv.ROOT / "build" / name

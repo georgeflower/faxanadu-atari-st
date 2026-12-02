@@ -34,6 +34,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 import hatari_shot as hs  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 REC = 64
 RING, STEP = 256, 150                                                   # the port's ring of records (src/replay.s) and how often it is read
@@ -157,7 +159,7 @@ class Port:
         gen.mkdir(parents=True, exist_ok=True)
         (gen / "replay.bin").write_bytes(pads)
         subprocess.run(["make", "-C", str(ROOT), "viewer", *make_args(seg, len(pads))], check=True, capture_output=True)
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         self.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         self.image = (ROOT / "build" / "viewer.bin").read_bytes()
         self.prg = ROOT / "build" / "VIEWER.PRG"

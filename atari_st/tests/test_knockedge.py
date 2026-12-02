@@ -22,6 +22,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tests"))
 import test_viewer as tv  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 # (case for the ROM, the port's pokes): "from" left is the G key (he is knocked to the right), right the H key
 CASES = [
@@ -35,7 +37,7 @@ CASES = [
 ]
 
 
-@unittest.skipUnless(tv.ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("node") and tv.TOS.is_file()
+@unittest.skipUnless(tv.ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("node") and tv.TOS.is_file()
                      and (ROOT / "tools" / "refnes" / "node_modules").exists(), "needs the ROM, node and the harness, hatari, the m68k binutils and a TOS image")
 class KnockEdgeTests(unittest.TestCase):
     rom: list = []

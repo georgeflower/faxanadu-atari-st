@@ -13,6 +13,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 import test_viewer as tv  # noqa: E402  (borrowed: the scene runner and the picture helpers; the class itself is not imported)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 SCAN = {"TAB": 0x0F, "A": 0x39, "B": 0x38, "UP": 0x48, "DOWN": 0x50}
 NAME_BASE = (0, 4, 8, 12, 17)
@@ -33,7 +35,7 @@ def tile_pixels(tile: bytes) -> list[list[int]]:
     return [[sum(((tile[4 * y + p] >> (7 - x)) & 1) << p for p in range(4)) for x in range(8)] for y in range(8)]
 
 
-@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file(),
+@unittest.skipUnless(ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file(),
                      "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
 class PlayerMenuTests(unittest.TestCase):
     run_scenario = tv.ViewerTests.run_scenario

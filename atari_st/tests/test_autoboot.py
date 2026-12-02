@@ -20,8 +20,10 @@ ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 OBJ = ROOT / "build" / "obj"          # where `make disk` builds the program (build/ itself gets only the image)
 
 import test_viewer as tv  # noqa: E402  (the TOS image)
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "tools"))
+from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
-NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which("m68k-linux-gnu-as") and shutil.which("ca65") and tv.TOS.is_file()
+NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file()
 
 LAUNCHER = """
     .text
@@ -73,7 +75,7 @@ class AutoBootTests(unittest.TestCase):
         cls.image = cls.work / "BOOT.st"
         subprocess.run(["make", "-C", str(ROOT), "disk", f"DISK={cls.image}"], check=True, capture_output=True)
         cls.files = make_disk.read_disk(cls.image.read_bytes())
-        nm = subprocess.run(["m68k-linux-gnu-nm", str(OBJ / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
+        nm = subprocess.run([m68k("nm"), str(OBJ / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         cls.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         cls.program = (OBJ / "viewer.bin").read_bytes()
 
@@ -91,8 +93,8 @@ class AutoBootTests(unittest.TestCase):
         work = self.work / name
         work.mkdir()
         (work / "launch.s").write_text(LAUNCHER, encoding="utf-8")
-        subprocess.run(["m68k-linux-gnu-as", "-m68000", "-o", str(work / "launch.o"), str(work / "launch.s")], check=True)
-        subprocess.run(["m68k-linux-gnu-objcopy", "-O", "binary", str(work / "launch.o"), str(work / "launch.bin")], check=True)
+        subprocess.run([m68k("as"), "-m68000", "-o", str(work / "launch.o"), str(work / "launch.s")], check=True)
+        subprocess.run([m68k("objcopy"), "-O", "binary", str(work / "launch.o"), str(work / "launch.bin")], check=True)
         subprocess.run([sys.executable, str(ROOT / "tools" / "make_prg.py"), str(work / "launch.bin"), str(work / "LAUNCH.PRG")], check=True)
         files = dict(files, **{"AUTO/LAUNCH.PRG": (work / "LAUNCH.PRG").read_bytes()})
         floppy = work / "LAUNCH.st"
