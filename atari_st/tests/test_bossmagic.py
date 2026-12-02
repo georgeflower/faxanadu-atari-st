@@ -14,7 +14,9 @@ drawn with the enemies' blitter (`en_blit`, about half the cycles of `blit_tile`
 
 The tests: jsnes (the bolt's sprites and tiles are the model's in every frame, `kind_tiles`); Hatari (a fight in Ripasheiku's room with the Deluge: in every VBL
 the screen on show is not drawn into until the next VBL, and in every VBL where the pass is done it holds the whole hero, the bolt as the ROM draws it and the
-Deluge's picture); the boss rooms with the spells (nothing drawn into the screen on show)."""
+Deluge's picture); the boss rooms with the spells (nothing drawn into the screen on show). A pass that is late makes one more update before its picture is
+shown (the catch-up, AGENTS.md 5d), so the hero is checked as that picture drew him (`pic_hero`), and the bolt and the spell only in pictures that show the
+latest update (`pic_upd`)."""
 from __future__ import annotations
 
 import json
@@ -157,15 +159,17 @@ class BossMagicTests(unittest.TestCase):
             if not finished:
                 continue
             done += 1
-            camera = word("camera")
-            hero = sc.hero_layer(rom, sc.Hero(word("hero_x"), word("hero_y"), *GEAR, word("hero_frame"), bool(word("hero_flip"))), pal, plan)
+            camera = word("pic_hero+8")                     # (the hero as the picture on show drew him: a pass that came late made one more update before showing it)
+            hero = sc.hero_layer(rom, sc.Hero(word("pic_hero"), word("pic_hero+2"), *GEAR, word("pic_hero+6"), bool(word("pic_hero+4"))), pal, plan)
             hero = {(x, line + sc.SPRITE_DY - camera): c for (x, line), c in hero.items() if sc.ST_TOP <= line + sc.SPRITE_DY - camera < 200 and sc.ST_LEFT <= x < sc.ST_LEFT + 256}
             with self.subTest(vbl=296 + n, what="hero"):
-                if word("hero_frame") != 7:                     # (climbing: the picture is mirrored by the tick)
+                if word("pic_hero+6") != 7:                     # (climbing: the picture is mirrored by the tick)
                     self.assertGreater(len(hero), 100)
                     missing = [p for p, c in hero.items() if rows[p[1]][p[0]] != c]
                     self.assertEqual(missing[:5], [], f"{len(missing)} of his {len(hero)} pixels are not on the screen on show")
                     hero_ok += 1
+            if word.raw("upd_count", 4) != word.raw("pic_upd", 4):
+                continue                                    # the enemies and the spell are an update ahead of the picture (caught up): only the hero is checked
             slots = word.raw("enemies", 8 * 30)
             boss = [box([(slots[i * 30 + 2] + sc.ST_LEFT + dx, slots[i * 30 + 4] + sc.SPRITE_DY + 32 - camera + dy) for dx in (-8, 40) for dy in (-8, 56)])
                     for i in range(8) if slots[i * 30] == E_RIPASHEIKU]

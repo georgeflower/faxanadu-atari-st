@@ -1037,7 +1037,7 @@ class ViewerTests(unittest.TestCase):
     def enemies_are_drawn(self, scenes) -> None:
         """The picture is the background, the hero and the enemies' pictures from the ROM's own frames (`enemy_model.appearance_offset`, mirrored when
         they face right), for the state the model has after the updates the viewer made (or the one before: the capture can fall between a frame's update
-        and its show)."""
+        and its show; or one or two more before when the pass caught up)."""
         import copy
 
         import enemy_data as ed
@@ -1061,10 +1061,12 @@ class ViewerTests(unittest.TestCase):
                 n = word("en_counter")
                 rows = hs.decode_screen(ram, hs.video_base(log))
                 eng = self.enemy_engine(rom, area, screen, word)
+                # (a pass that came late made one or two updates more before its picture was shown, AGENTS.md 5d: the picture is that many updates behind)
+                lag = int.from_bytes(word.raw("upd_count", 4), "big") - int.from_bytes(word.raw("pic_upd", 4), "big")
                 states = []
                 for k in range(1, n + 1):
                     eng.update_all()
-                    if k >= n - 1:
+                    if k >= n - 1 - lag:
                         states.append((copy.deepcopy(eng.sprites), k))
                 worst = []
                 for sprites, counter in states:

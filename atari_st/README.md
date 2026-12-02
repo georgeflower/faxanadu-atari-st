@@ -19,7 +19,7 @@ Done:
 
 Still being worked on:
 
-- Speed: the busiest boss rooms (King Grieve, Shadow Eura) can still slow down at times.
+- Speed: the busiest boss rooms (King Grieve, Shadow Eura) keep the NES's speed now, but the picture there can drop to about 30 frames a second.
 - Small differences from the NES that turn up in play, and checks on a real 520 STFM.
 
 The plan is in `PLAN.md`, and `AGENTS.md` has everything else.
@@ -51,7 +51,7 @@ The game will read the Europe ROM from `ext/Faxanadu_Europe.nes` (not in the rep
 - the game and the music make one step per frame, as on an NTSC NES
 - the music is recorded from the USA ROM's own sound engine and its pitches are converted with the NTSC CPU clock (`MUSIC_CLOCK=ntsc`). With the wrong clock every note is about a semitone off.
 
-Give `NTSC=1` to every `make` you run: without it `make` builds the PAL version again (the Makefile warns). The build stops if the ROM is not the one it is for. At 60 Hz a frame has about 133,600 cycles instead of 160,000, so the busiest boss rooms slow down more often than at 50 Hz. To run it in Hatari you also need a TOS image, for example EmuTOS 512k:
+Give `NTSC=1` to every `make` you run: without it `make` builds the PAL version again (the Makefile warns). The build stops if the ROM is not the one it is for. At 60 Hz a frame has about 133,600 cycles instead of 160,000, so in the busiest rooms (some boss rooms, the Mist screens with big enemies) a frame is not enough more often than at 50 Hz: the game then catches up (it moves on without drawing a picture now and then), so it keeps its speed and the picture comes at 30 to 55 frames a second there. To run it in Hatari you also need a TOS image, for example EmuTOS 512k:
 
     python3 tools/hatari_shot.py --tos etos512us.img
 

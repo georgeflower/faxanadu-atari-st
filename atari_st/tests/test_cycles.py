@@ -39,7 +39,7 @@ class CycleTests(unittest.TestCase):
     def frames(self, make_args: list[str], start: int, end: int, pokes: list[tuple[int, str, int]], name: str) -> tuple[list[int], int, list[int]]:
         """The busy cycles of every VBL from start to end, the late frames, and those of the VBLs that hold one pass of the frame loop."""
         sym = ps.build(make_args)
-        pieces, late = ps.run(TOS, sym, start, end, 1, pokes, ROOT / "build" / name)
+        pieces, late, _ = ps.run(TOS, sym, start, end, 1, pokes, ROOT / "build" / name)
         busy = [p["total"] - ps.waited(p["routines"]) for p in pieces]
         passes = [p["routines"].get("input_poll", [0])[0] + p["routines"].get("input_poll_game", [0])[0] for p in pieces]
         return busy, late[-1] - late[0], [b for b, n in zip(busy, passes) if n == 1]

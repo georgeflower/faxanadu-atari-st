@@ -337,7 +337,9 @@ start:
     .endm
 
     | The frame loop. a4 is the screen drawn into; the other one is on show. One pass a VBL until Esc: erase what was drawn in this
-    | screen two frames ago (copy back from the background), move the hero, draw him, wait for the VBL, show this screen.
+    | screen two frames ago (copy back from the background), move the hero, draw him, wait for the VBL, show this screen. A pass
+    | that comes late does one or two more updates without a picture before its picture is shown (catch_late), so the game keeps
+    | one update a VBL.
     movea.l buf_a(%pc), %a0
     bsr.w show_screen                       | the picture without the hero
     movea.l buf_b(%pc), %a4
@@ -369,7 +371,8 @@ start:
     lea input_state(%pc), %a0
     tst.b IN_QUIT(%a0)
     bne.w viewer_leave                      | Esc on the title (or in the intro): the program ends, as it always did
-12: .ifdef REPLAY
+12: bsr.w catch_top                       | an update begins (catching up: AGENTS.md 5d, the code at the start of .text.early)
+    .ifdef REPLAY
     bsr.w replay_main_on                    | (tests) this poll is a pass of the game's loop: it takes a pad of the stream (src/replay.s)
     .endif
     .ifdef JOYPAD
@@ -410,6 +413,22 @@ start:
     .endif
     bsr.w switch_check                      | on the blocks of a way out to the side: another area, or out of a building
     bsr.w camera_follow                     | the window of the playfield follows him up and down
+    bsr.w catch_skip                        | an update without a picture (catch_late): nothing is erased or drawn
+    beq.s 15f
+    .ifndef NO_PHYSICS                      | (the updates of the erase and the drawing below)
+    .ifdef NPCS
+    bsr.w npc_update
+    .endif
+    lea hero_dead(%pc), %a0
+    tst.w (%a0)
+    bne.s 17f
+    bsr.w pass_enemies
+    bsr.w items_tick
+17: bsr.w catch_waited                      | something in them waited (a message when the Hour Glass runs out ...): erased, and drawn below
+    bne.w 13f
+    .endif
+    bra.s 16f
+15:
     lea rect_slots(%pc), %a0
     move.w slot_index(%pc), %d0
     lsl.w #4, %d0
@@ -441,6 +460,8 @@ start:
     .endif
     bsr.w draw_hero
     bsr.w trainer_draw                      | the area and the screen under the HUD while the trainer is on
+16: bsr.w catch_late                        | the pass came late: one more update of the game before its picture is shown
+    bne.w 12b
     bsr.w present_swap
     bsr.w pause_key                         | Start: the pause (src/save.s), after the frame as the ROM's GameLoop_CheckPauseGame
     bra.w 12b                               | (Esc is seen at the top: esc_key)
@@ -3393,6 +3414,140 @@ hud_load_state:
 
     .section .text.early,"ax"
 early_base:                                 | the start of .text.early (tools/check_reach.py), where town.s and splash68.s put their code
+| ---- Catching up (first in .text.early: code here moves everything behind it together and costs no reach) ----
+| AGENTS.md 5d, "A pass that comes late catches up"; the Zelda 1 port's catch_up does the same at the top of its loop. A pass that is late (the VBL
+| its picture was meant for has passed when its drawing is done: present_swap's wait_shown would then wait for the next one, and the game would lose an
+| update) does one more whole update of the game before it shows its picture: its own poll, the hero, the spell, the people, the enemies, the items, the
+| timers (the sound is in the VBL anyway). It draws nothing, erases nothing and shows nothing: the screen just drawn, the boxes to erase in both screens
+| (rect_slots, enemy_rects, npc_rects), slot_index and a4 stay as they are, and the picture it then shows is the one drawn before it (pic_upd and
+| pic_hero hold which update that picture shows and the hero in it, for the tests). It runs in the time the pass would have waited for the VBL,
+| so a pass that is just over a frame still costs one picture and no more; the game keeps one update a VBL, as the NES, and the picture comes less often in the heavy rooms. As many
+| updates as VBLs have passed, at most CATCH_MAX in a pass, so the picture never stands still for long. Only a pass in which nothing waited for a VBL is
+| caught up, and not when Start was pressed (the pause comes after the picture). Should an update without a picture start something that waits (a
+| scroll, a door, a box, a menu, the camera's move, the Mattock, a death's fade), it starts as in any pass (the screen not on show is the one to draw
+| into, its boxes noted) and the pass goes on as an ordinary one: erased, drawn and shown.
+    .equ CATCH_MAX, 2
+catch_top:                                  | (the top of the main loop) an update begins; a new pass notes the last VBL waited for
+    movem.l %a0, -(%sp)
+    lea upd_count(%pc), %a0
+    addq.l #1, (%a0)
+    lea catching(%pc), %a0
+    tst.b (%a0)
+    bne.s 9f
+    lea catches(%pc), %a0
+    clr.w (%a0)
+    lea pass_mark(%pc), %a0
+    move.l last_wait(%pc), (%a0)
+9:  movem.l (%sp)+, %a0
+    rts
+| After camera_follow: Z clear when this is an update without a picture in which nothing waited (the main loop gives the people, the enemies and
+| the items their update and goes to catch_late), Z set when the pass is erased and drawn.
+catch_skip:
+    movem.l %d0/%a0, -(%sp)
+    lea catching(%pc), %a0
+    tst.b (%a0)
+    beq.s 9f
+    move.l last_wait(%pc), %d0
+    cmp.l pass_mark(%pc), %d0
+    bne.s 8f
+    moveq #1, %d0                           | Z clear
+    bra.s 9f
+8:  sf (%a0)                                | something waited (a scroll, a door, a box ...): from here an ordinary pass
+    moveq #0, %d0
+9:  movem.l (%sp)+, %d0/%a0                 | (movem leaves the flags)
+    rts
+| After the updates of the people, the enemies and the items in an update without a picture: Z clear when something in them waited (items_tick's
+| messages: the Hour Glass, the wing boots, the glove or the ointment run out). The pass is then an ordinary one: the screen to draw into is erased here,
+| as the main loop erases it before those updates, and drawn and shown by the main loop. Z set otherwise.
+catch_waited:
+    movem.l %d0/%a0, -(%sp)
+    move.l last_wait(%pc), %d0
+    cmp.l pass_mark(%pc), %d0
+    beq.s 9f
+    lea catching(%pc), %a0
+    sf (%a0)
+    lea rect_slots(%pc), %a0
+    move.w slot_index(%pc), %d0
+    lsl.w #4, %d0
+    adda.w %d0, %a0
+    bsr.w restore_rect
+    lea 8(%a0), %a0
+    bsr.w restore_rect
+    clr.l (%a0)+
+    clr.l (%a0)
+    bsr.w enemies_erase
+    .ifdef NPCS
+    bsr.w npc_erase_boxes
+    .endif
+    moveq #1, %d0                           | Z clear
+9:  movem.l (%sp)+, %d0/%a0
+    rts
+| Before present_swap: Z clear when the pass is late and one more update is to come first (the main loop goes to its top), Z set to show the picture.
+catch_late:
+    movem.l %d0-%d1/%a0, -(%sp)
+    lea catching(%pc), %a0
+    tst.b (%a0)
+    bne.s 1f
+    lea pic_upd(%pc), %a0                   | (a pass drawn just now: the update its picture shows, and the hero in it)
+    move.l upd_count(%pc), (%a0)+
+    move.l hero_x(%pc), (%a0)+              | x, y
+    move.l hero_flip(%pc), (%a0)+           | flip, frame
+    move.w camera(%pc), (%a0)
+1:  lea catching(%pc), %a0
+    sf (%a0)
+    tas 1(%a0)                              | (catch_on)
+    beq.s 8f                                | the first pass: the start-up before it (from frame_init on) has no wait, and is not caught up
+    move.l last_wait(%pc), %d0
+    cmp.l pass_mark(%pc), %d0
+    bne.s 8f                                | something in this pass waited for a VBL
+    lea pause_on(%pc), %a0
+    tst.b 1(%a0)
+    bne.s 8f                                | Start: the pause, after the picture
+    .ifdef NO_CATCHUP                       | (to measure the game without it)
+    bra.s 8f
+    .endif
+    move.l frame_count(%pc), %d0
+    sub.l pass_mark(%pc), %d0               | VBLs since the pass began: 0 when it is in time
+    moveq #0, %d1
+    move.w catches(%pc), %d1
+    cmp.l %d1, %d0
+    bls.s 8f                                | as many updates as VBLs
+    cmpi.w #CATCH_MAX, %d1
+    bcc.s 8f
+    lea catches(%pc), %a0
+    addq.w #1, (%a0)
+    lea skip_count(%pc), %a0
+    addq.l #1, (%a0)
+    lea catching(%pc), %a0
+    st (%a0)
+    moveq #1, %d0                           | Z clear: the update
+    bra.s 9f
+8:  lea pic_count(%pc), %a0
+    addq.l #1, (%a0)
+    moveq #0, %d0                           | Z set: the picture
+9:  movem.l (%sp)+, %d0-%d1/%a0
+    rts
+    .even
+pass_mark:
+    .long 0                                 | last_wait when the pass began (catch_top)
+upd_count:
+    .long 0                                 | (tests, profile_scene.py) updates of the game: passes of the main loop and updates without a picture
+pic_count:
+    .long 0                                 | (tests, profile_scene.py) the main loop's pictures
+skip_count:
+    .long 0                                 | (tests, profile_scene.py) the updates without a picture
+pic_upd:
+    .long 0                                 | (tests) upd_count when the last picture of the main loop was drawn: the RAM is ahead of the picture when they differ
+pic_hero:
+    .word 0, 0, 0, 0, 0                     | (tests) hero_x, hero_y, hero_flip, hero_frame and camera as that picture drew them
+catches:
+    .word 0                                 | updates without a picture in this pass
+catching:
+    .byte 0                                 | set while an update without a picture runs
+catch_on:
+    .byte 0                                 | set after the first pass
+    .even
+
 | ---- The playfield and the window (src/viewer.s: draw_playfield, sw_chunk, scroll_copy_half; first in .text.early: in .text.late
 | they pushed .rodata out of the reach of .text, and after the early code that calls into .text they pushed .text out of its reach; here everything moves together) ----
 | Rows of a screen's blocks into a playfield, a block at a time (16 lines of 8 bytes, two a turn): a5 = the screen's block ids (16 to a row), a4 = the playfield,
@@ -4065,3 +4220,4 @@ pass_enemies:
 scroll_pass:
     .word 0                                 | set by scroll_wait, cleared by pass_enemies
     .even
+

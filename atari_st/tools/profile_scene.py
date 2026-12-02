@@ -12,7 +12,8 @@ The window is in VBLs from the start of Hatari (TOS takes about 300 to boot, the
 Hatari's profiler counts the cycles of every instruction (--cpu-exact); with the program's symbols loaded it also has the cycles of every
 subroutine, inclusive of what it calls. A pass of the frame loop costs the program's total minus what `wait_vbl` and `wait_shown` (present_swap's) spend waiting; the window is
 cut into pieces of --step VBLs so the busiest piece shows. A frame is 160,256 cycles (313 lines of 512). A pass that costs more makes the next
-VBL late: `late_frames` (read from RAM) counts those.
+VBL late: `late_frames` (read from RAM) counts those. The program's own counts (`upd_count`, `pic_count`, `skip_count`) give the updates a VBL (1.00 when
+the game keeps the NES's speed: a late pass is caught up by updates without a picture) and the pictures a second.
 """
 from __future__ import annotations
 
@@ -69,6 +70,9 @@ def run(tos: Path, sym: dict[str, int], start: int, end: int, step: int, pokes: 
     cuts = list(range(start, end, step)) + [end]
     for i, vbl in enumerate(cuts):
         text = f"savebin {work / f'late{i}.bin'} {base + sym['late_frames']:#x} 4\n"
+        text += f"savebin {work / f'vbl{i}.bin'} {base + sym['frame_count']:#x} 4\n"
+        if "upd_count" in sym:                          # the main loop's updates, pictures and updates without a picture (catch_top, catch_present, catch_skip)
+            text += f"savebin {work / f'upd{i}.bin'} {base + sym['upd_count']:#x} 12\n"
         if i > 0:
             text += "profile stats\nprofile callers\nprofile off\n"
         if i < len(cuts) - 1:
@@ -81,7 +85,11 @@ def run(tos: Path, sym: dict[str, int], start: int, end: int, step: int, pokes: 
     for chunk in re.split(r"(?m)^> profile stats$", log)[1:]:
         pieces.append(parse_piece(chunk, sym))
     late = [int.from_bytes((work / f"late{i}.bin").read_bytes(), "big") for i in range(len(cuts))]
-    return pieces, late
+    counts = [int.from_bytes((work / f"vbl{i}.bin").read_bytes(), "big") for i in (0, len(cuts) - 1)]
+    if "upd_count" in sym:
+        first, last = ((work / f"upd{i}.bin").read_bytes() for i in (0, len(cuts) - 1))
+        counts += [int.from_bytes(last[k:k + 4], "big") - int.from_bytes(first[k:k + 4], "big") for k in (0, 4, 8)]
+    return pieces, late, counts
 
 
 def parse_piece(chunk: str, sym: dict[str, int]) -> dict:
@@ -120,12 +128,13 @@ def main() -> None:
     parser.add_argument("--per-call", action="store_true", help="a table of the cost of one call (for a scroll, which has no passes of the frame loop)")
     parser.add_argument("--frames", action="store_true", help="the busy cycles of every piece (with --step 1: of every frame), the dearest first")
     parser.add_argument("--name", default="shots_profile")
+    parser.add_argument("--hz", type=int, default=50, help="the frame rate of the TOS image, for the pictures a second (60: the US EmuTOS, the NTSC build)")
     parser.add_argument("make_args", nargs="*")
     args = parser.parse_args()
     start, end = (int(v) for v in args.window.split(","))
     pokes = [(int(a), b, int(c, 0)) for a, b, c in (p.split(":") for p in args.poke)]
     sym = build(args.make_args)
-    pieces, late = run(args.tos, sym, start, end, args.step, pokes, ROOT / "build" / args.name)
+    pieces, late, counts = run(args.tos, sym, start, end, args.step, pokes, ROOT / "build" / args.name)
     sums: dict[str, list[int]] = {}
     busy_per_pass = []
     passes_total = busy_total = 0
@@ -144,6 +153,11 @@ def main() -> None:
             s[1] += inc
             s[2] += exc
     print(f"passes {passes_total} in {end - start} VBLs, late frames {late[-1] - late[0]}")
+    if len(counts) == 5:                                # (the program's own counts: VBLs counted by frame_count, the main loop's updates and pictures)
+        vbls, updates, pictures, skipped = counts[1] - counts[0], *counts[2:]
+        hz = 60 if args.hz == 60 else 50
+        print(f"updates {updates} in {vbls} VBLs: {updates / max(vbls, 1):.2f} a VBL; pictures {pictures} ({pictures / max(vbls, 1) * hz:.1f} a second at {hz} Hz), "
+              f"{skipped} updates without a picture")
     if args.frames:
         busy = [(p["total"] - waited(p["routines"]), start + i * args.step,
                  p["routines"].get("input_poll", [0])[0] + p["routines"].get("input_poll_game", [0])[0]) for i, p in enumerate(pieces)]
