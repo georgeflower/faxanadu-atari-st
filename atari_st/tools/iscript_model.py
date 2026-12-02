@@ -110,15 +110,16 @@ class Script:
     def __init__(self, rom):
         self.blob = isc.script_blob(rom)
         self.pointers = isc.script_pointers(rom)
+        self.base = isc.blob_start(rom)
 
     def byte(self, address: int) -> int:
-        return self.blob[address - isc.BLOB_START]
+        return self.blob[address - self.base]
 
     def word(self, address: int) -> int:
         return self.byte(address) | self.byte(address + 1) << 8
 
     def shop(self, address: int) -> list[tuple[int, int]]:
-        return isc.shop_list(self.blob, address)
+        return isc.shop_list(self.blob, address, self.base)
 
 
 def run(script: Script, ident: int, state: State, policy: str = "A", limit: int = 400) -> tuple[list[int], list[int], State]:

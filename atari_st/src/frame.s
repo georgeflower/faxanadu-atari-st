@@ -1,4 +1,5 @@
 | The frame loop and the input: a 50 Hz VBL counter and the IKBD (joystick in port 1, keyboard) made into an NES pad.
+| (The NTSC build, SPEED_NTSC, runs at 60 Hz and counts every VBL; the PAL game's disk, HOLD_60HZ, holds one VBL in six at 60 Hz: vbl_isr.)
 |
 | Included by the program (viewer.s now, the game later); position independent like the rest: our own labels are reached
 | with PC-relative addressing only, the hardware with absolute addresses.
@@ -148,6 +149,18 @@ frame_exit:
 
 vbl_isr:
     move.l %a0, -(%sp)
+    .ifdef HOLD_60HZ                        | (the PAL game's disk) at 60 Hz (the sync mode's bit 1 clear: an NTSC ST, or a PAL ST set to 60 Hz) one VBL in six
+    btst #1, 0xFFFF820A                     | is held: it is not counted and plays no sound, so the game, its waits and the music keep the PAL speed (50 steps a second)
+    bne.s 1f
+    lea hold_count(%pc), %a0
+    addq.w #1, (%a0)
+    cmpi.w #6, (%a0)
+    blo.s 1f
+    clr.w (%a0)
+    movea.l (%sp)+, %a0
+    rte
+1:
+    .endif
     lea frame_count(%pc), %a0
     addq.l #1, (%a0)
     movea.l (%sp)+, %a0

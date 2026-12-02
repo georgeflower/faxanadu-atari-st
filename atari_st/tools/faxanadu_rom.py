@@ -1,11 +1,16 @@
 """Read the Faxanadu ROM the way the game's own banks lay it out.
 
 The disassembly (the US ROM, built with cc65) names every table. This module takes those names and addresses from ld65's debug
-file, and reads the bytes from the ROM you supply (ext/Faxanadu_Europe.nes). Banks 0-4, 6-11 and 14 are identical in the two
-ROMs, so a label in one of them is at the same file offset in both; for banks 5, 12 and 13 and the fixed bank 15, check the
-Europe ROM itself (`Rom.differs`).
+file, and reads the bytes from the ROM you supply (ext/Faxanadu_Europe.nes, or ext/Faxanadu_USA.nes for `make NTSC=1`). Banks 0-4,
+6-11 and 14 are identical in the two ROMs, so a label in one of them is at the same file offset in both; for banks 5, 12 and 13 and
+the fixed bank 15, check the Europe ROM itself (`Rom.differs`). In the US ROM every label is where the disassembly puts it.
 
-Only names, addresses and offsets are cached (build/refnes/rom_labels.json), never ROM data.
+`Rom.region` says whose sound engine the ROM has (bank 5): "eu" (Faxanadu (Europe), PAL, its note table tuned for the PAL clock) or "us" (Faxanadu
+(USA), NTSC, for `make NTSC=1`), read from the ROM itself: bank 5 starts with `JMP SoundEffects_Init`, which is at the label in the US ROM and elsewhere in
+the Europe one. `Rom.layout` says where banks 12, 13 and 15 have their code and tables: "prg1" (the Europe ROM and the USA ROM's revision PRG1, the one
+the author has: in those banks it is the Europe ROM byte for byte) or "prg0" (the disassembly's own build, `make` in the root, the USA ROM's first
+revision): the start screen's word START is at the label `TEXT_TILES_START` in PRG0 and $44 bytes on in PRG1. Tools that read banks 12 and 13 at fixed
+addresses take the PRG1 (Europe) ones and the label for PRG0 (`Rom.pick`).
 """
 from __future__ import annotations
 
@@ -19,6 +24,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 CACHE = ROOT / "atari_st" / "build" / "refnes" / "rom_labels.json"
 DEFAULT_ROM = ROOT / "ext" / "Faxanadu_Europe.nes"
+US_ROM = ROOT / "ext" / "Faxanadu_USA.nes"                  # the ROM of `make NTSC=1` (PRG1; the root's `make` builds PRG0 from the disassembly)
+START_TILES = bytes([0xF2, 0xF3, 0xE0, 0xF1, 0xF3, 0x00])  # "START" in the start screen's tiles, then its end
+EU_START_SHIFT = 0x44                                       # where the Europe ROM has it: TEXT_TILES_START + $44
 BANK = 0x4000
 HEADER = 16
 
@@ -69,6 +77,21 @@ class Rom:
             raise SystemExit(f"{path} is not an iNES file")
         self.labels = labels()
         self.us = Path(us_build).read_bytes() if us_build else None
+        self.layout = self._layout(path)
+        self.region = "us" if self.data[self.labels["thunk_SoundEffects_Init"].offset:][:3] == bytes([0x4C]) + self.labels["SoundEffects_Init"].addr.to_bytes(2, "little") else "eu"
+
+    def _layout(self, path) -> str:
+        """"prg0" or "prg1", from where the word START of the start screen is in bank 12."""
+        o = self.labels["TEXT_TILES_START"].offset
+        if self.data[o:o + len(START_TILES)] == START_TILES:
+            return "prg0"
+        if self.data[o + EU_START_SHIFT:o + EU_START_SHIFT + len(START_TILES)] == START_TILES:
+            return "prg1"
+        raise SystemExit(f"{path} is neither Faxanadu (Europe) nor Faxanadu (USA)")
+
+    def pick(self, eu, us):
+        """The value for the Europe ROM's layout of banks 12 and 13 (also the USA ROM PRG1's) or the one for the disassembly's (PRG0)."""
+        return us if self.layout == "prg0" else eu
 
     def prg(self, bank: int) -> bytes:
         return self.data[HEADER + bank * BANK: HEADER + (bank + 1) * BANK]

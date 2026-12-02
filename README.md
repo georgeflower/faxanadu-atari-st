@@ -8,7 +8,17 @@ with a Python asset pipeline. It builds a stock TOS `.PRG` (320x200, 16
 colours, YM2149 sound).
 
 All game data is read at build time from a ROM you supply
-(`ext/Faxanadu_Europe.nes`); no ROM data is included in this repository. The
+(`ext/Faxanadu_Europe.nes`); no ROM data is included in this repository.
+
+**NTSC / 60 Hz:** with the USA ROM (`ext/Faxanadu_USA.nes`, PRG1 tested)
+build with `make -C atari_st NTSC=1`. The game then switches the ST to 60 Hz,
+a PAL one too (and back when it ends), the game and the music run at the
+speed of the NTSC NES, one step a frame, and the music's pitches are
+converted with the NTSC clock. The disk is `Fax###N.st`. The default build
+plays at the PAL speed everywhere (on a 60 Hz display it holds every sixth
+frame back). Give `NTSC=1` to every `make`; without it `make` builds the PAL
+version again (the Makefile warns). Details in
+[atari_st/README.md](atari_st/README.md#ntsc--60-hz-option). The
 port lives in [atari_st](atari_st) (see `atari_st/AGENTS.md` and
 `atari_st/PLAN.md`). Built with AI help.
 

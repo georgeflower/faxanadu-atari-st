@@ -7,6 +7,7 @@ No Hatari, no 68000: a later 68000 player is tested against the same lists.
 from __future__ import annotations
 
 import base64
+import os
 import hashlib
 import json
 import shutil
@@ -51,7 +52,7 @@ def golden() -> dict:
                 subprocess.run(["python3", str(ROOT / "tools" / "ram_labels.py")], check=True, capture_output=True)
             path.parent.mkdir(parents=True, exist_ok=True)
             tmp = path.with_suffix(".tmp")
-            subprocess.run(["node", "splashgolden.mjs", str(tmp)], cwd=REFNES, check=True, capture_output=True, timeout=600)
+            subprocess.run(["node", "splashgolden.mjs", str(tmp)], cwd=REFNES, check=True, capture_output=True, timeout=600, env={**os.environ, "ROM": str(ROM)})
             tmp.rename(path)
         _cache["golden"] = json.loads(path.read_text())
     return _cache["golden"]
@@ -345,7 +346,7 @@ class OutroTests(unittest.TestCase):
         import splash_model as sm
         g = golden()["outro"]
         off = first_record(g["oam"], 10)
-        m = sm.Outro(sm.Data(rom()), splash.OUTRO_MUSIC_TICKS, count=(g["ic"][off] - 2) & 255)
+        m = sm.Outro(sm.Data(rom()), splash.outro_music_ticks(rom()), count=(g["ic"][off] - 2) & 255)
         out = []
         while not m.done:
             loop = m.loop                                   # the loop this pass belongs to
@@ -357,7 +358,7 @@ class OutroTests(unittest.TestCase):
         g = golden()["outro"]
         off, out = self.run_model()
         self.assertEqual(off, 7)
-        self.assertEqual(len(out), 2571)
+        self.assertEqual(len(out), 3026 if rom().region == "us" else 2571)     # (the US sound engine's song 12 is longer: tests/test_ntsc.py runs these with the US ROM)
         for k, (sprites, _, _) in enumerate(out[:-1], 1):      # the ROM goes on to Game_Init after the last pass and never shows its sprites
             self.assertEqual(real(oam_list(g["oam"][off + k - 1])), shown(sprites), f"pass {k}")
         self.assertEqual(real(oam_list(g["oam"][off + len(out) - 1])), [], "nothing is left at the end")
@@ -367,10 +368,11 @@ class OutroTests(unittest.TestCase):
         g = golden()["outro"]
         off, out = self.run_model()
         loops = [loop for _, _, loop in out]
-        self.assertEqual((loops.count(1), loops.count(2), loops.count(3)), (867, splash.OUTRO_MUSIC_TICKS - 867, 240))
+        ticks = splash.outro_music_ticks(rom())
+        self.assertEqual((loops.count(1), loops.count(2), loops.count(3)), (867, ticks - 867, 240))
         silent = next(i for i, v in enumerate(g["music"]) if i > 20 and v == 0)       # the ROM's sound engine has ended song 12
-        self.assertEqual(silent, off + splash.OUTRO_MUSIC_TICKS - 2)
-        self.assertEqual(len(out) - splash.OUTRO_MUSIC_TICKS, 240)
+        self.assertEqual(silent, off + ticks - 2)
+        self.assertEqual(len(out) - ticks, 240)
 
     def test_hero_loop_lasts_867_passes_and_the_sizes_change_where_the_rom_does(self) -> None:
         import splash_model as sm

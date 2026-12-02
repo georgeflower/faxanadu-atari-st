@@ -14,6 +14,13 @@ import {fileURLToPath} from "url";
 const here = path.dirname(fileURLToPath(import.meta.url));
 export const ROM = process.env.ROM ? path.resolve(process.env.ROM) : path.resolve(here, "../../../ext/Faxanadu_Europe.nes");
 export const LABELS = path.resolve(here, "../../build/refnes/ram_labels.json");
+// "prg0" or "prg1", as tools/faxanadu_rom.py finds it (Rom.layout): the start screen's word START is at the label TEXT_TILES_START in the disassembly's
+// build (the USA ROM PRG0), $44 bytes on in the Europe ROM and the USA ROM PRG1, whose banks 12, 13 and 15 are the Europe ROM's
+export function romLayout(file = ROM) {
+  const labels = JSON.parse(fs.readFileSync(path.resolve(here, "../../build/refnes/rom_labels.json"), "utf8"));
+  const data = fs.readFileSync(file), at = labels.TEXT_TILES_START[2], start = Buffer.from([0xf2, 0xf3, 0xe0, 0xf1, 0xf3, 0x00]);
+  return data.subarray(at, at + 6).equals(start) ? "prg0" : "prg1";
+}
 export const BTN = {A: Controller.BUTTON_A, B: Controller.BUTTON_B, SELECT: Controller.BUTTON_SELECT,
   START: Controller.BUTTON_START, UP: Controller.BUTTON_UP, DOWN: Controller.BUTTON_DOWN,
   LEFT: Controller.BUTTON_LEFT, RIGHT: Controller.BUTTON_RIGHT};

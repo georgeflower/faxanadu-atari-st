@@ -24,7 +24,38 @@ OBJ := $(BUILD_DIR)/faxanadu_st.o
 LISTING := $(BUILD_DIR)/faxanadu_st.lst
 # Disk images are named Fax###.st, ### = the build number = the number of commits on this branch (git rev-list --count HEAD), three digits.
 BUILD_NUMBER := $(shell printf '%03d' $$(git rev-list --count HEAD))
+
+# NTSC=1: the build for the USA ROM (ext/Faxanadu_USA.nes, or ROM_FILE=...), played at the speed of the NTSC NES. The program switches the ST to
+# 60 Hz when it starts (a PAL ST too) and puts the old frequency back when it ends, the game and the music make one step a VBL, and the music's pitches
+# are converted with the NTSC CPU clock (MUSIC_CLOCK=ntsc). Its disk is Fax###N.st. Without NTSC=1 it is the Europe ROM at the PAL speed: one step a
+# VBL at 50 Hz, and on a 60 Hz display (an NTSC ST, or a PAL ST set to 60 Hz) the game's disk holds every sixth VBL back (HOLD_60HZ), so the game and
+# the music keep the PAL speed. HOLD= leaves the hold out (the test builds never have it: they run in Hatari at 60 Hz, one step a VBL).
+NTSC ?=
+HOLD ?= 1
+ifeq ($(NTSC),1)
+ROM_FILE ?= ../ext/Faxanadu_USA.nes
+REGION := us
+MUSIC_CLOCK ?= ntsc
+SOUND_REC := build/refnes/sound_us
+SPEED_DEFS := --defsym SPEED_NTSC=1
+DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER)N.st
+else
+ROM_FILE ?= ../ext/Faxanadu_Europe.nes
+REGION := eu
+MUSIC_CLOCK ?= pal
+SOUND_REC := build/refnes/sound
+SPEED_DEFS :=
 DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER).st
+endif
+# The last disk's setting: a plain `make` after `make NTSC=1` builds the PAL version (build/obj is the same folder), which the Makefile says.
+SPEED_STAMP := build/speed.stamp
+ifneq ($(filter disk viewerdisk,$(or $(MAKECMDGOALS),disk)),)
+ifneq ($(NTSC),1)
+ifeq ($(shell cat $(SPEED_STAMP) 2>/dev/null),NTSC=1)
+$(warning The last disk was NTSC=1: this one is the PAL version (Europe ROM). For the NTSC one: make NTSC=1)
+endif
+endif
+endif
 
 MAIN_SRC := $(SRC_DIR)/main.s
 # main.s .includes the other modules, so one assembler run covers them all.
@@ -57,9 +88,11 @@ $(PRG): $(BIN) $(TOOLS_DIR)/make_prg.py
 # (make_disk.py --game). Every area (WORLD: all of them, the buildings come with the doors) and every package the doors, edges and temples ask for goes on it.
 # `make disk` and `make viewerdisk` are the same thing (viewerdisk is the old name); tests/test_disk.py checks what is on it.
 DISK_WORLD := 1,2,3,5,6,7
-DISK_DEFS := --defsym MENU=1 --defsym SPLASH=1 --defsym NPCS=1 --defsym NEWGAME=1 --defsym JOYPAD=1
+DISK_DEFS := --defsym MENU=1 --defsym SPLASH=1 --defsym NPCS=1 --defsym NEWGAME=1 --defsym JOYPAD=1 $(if $(filter 1,$(NTSC)),,$(if $(HOLD),--defsym HOLD_60HZ=1))
 DISK_OBJ := $(BUILD_DIR)/obj
 diskbuild:
+	@mkdir -p $(dir $(SPEED_STAMP))
+	@printf 'NTSC=%s\n' '$(NTSC)' > $(SPEED_STAMP)
 	$(MAKE) --no-print-directory viewer BUILD_DIR=$(DISK_OBJ) ALL=1 WORLD=$(DISK_WORLD) VIEWER_DEFS="$(VIEWER_DEFS) $(DISK_DEFS)"
 disk viewerdisk: diskbuild
 	$(PYTHON) $(TOOLS_DIR)/make_disk.py --game $(DISK) $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)
@@ -97,7 +130,7 @@ overscan:
 	$(OBJCOPY) -O binary $(BUILD_DIR)/overscan.elf $(BUILD_DIR)/overscan.bin
 	$(PYTHON) $(TOOLS_DIR)/make_prg.py $(BUILD_DIR)/overscan.bin $(OVERSCAN_PRG)
 
-# The viewer: one screen of the game on the ST, from your ROM (ext/Faxanadu_Europe.nes).
+# The viewer: one screen of the game on the ST, from your ROM (ext/Faxanadu_Europe.nes; with NTSC=1 ext/Faxanadu_USA.nes).
 #   make viewer AREA=0 SCREEN=1 CAMERA=0
 AREA ?= 0
 SCREEN ?= 1
@@ -111,20 +144,21 @@ VIEWER_DEFS ?=
 # ALL=1: every screen of the area (scrolling and doors anywhere in it), not only those around SCREEN
 ALL ?=
 WORLD ?=
-ROM_FILE ?= ../ext/Faxanadu_Europe.nes
 GENERATED := $(BUILD_DIR)/generated
 VIEWER_PRG := $(BUILD_DIR)/VIEWER.PRG
 .PHONY: viewer sound
 # The songs and sound effects come from recording the ROM's own sound engine in the headless NES (tools/refnes; node and npm install
 # there). Without them the viewer is built without sound.
+# The recordings of each ROM are kept in a folder of their own (SOUND_REC); MUSIC_CLOCK is the NES CPU clock the pitches are converted with.
+SOUND_ARGS = --record --rom $(ROM_FILE) --rec $(SOUND_REC) --clock $(MUSIC_CLOCK) --out $(GENERATED)/sound.bin
 sound:
-	$(PYTHON) $(TOOLS_DIR)/build_sound.py --record --out $(GENERATED)/sound.bin
+	$(PYTHON) $(TOOLS_DIR)/build_sound.py $(SOUND_ARGS)
 viewer:
 	@mkdir -p $(BUILD_DIR)
-	$(PYTHON) $(TOOLS_DIR)/build_sound.py --record --out $(GENERATED)/sound.bin
+	$(PYTHON) $(TOOLS_DIR)/build_sound.py $(SOUND_ARGS)
 	rm -f $(GENERATED)/*.DAT
-	$(PYTHON) $(TOOLS_DIR)/build_assets.py --rom $(ROM_FILE) --area $(AREA) --screen $(SCREEN) --camera $(CAMERA) $(if $(ALL),--all) $(if $(WORLD),--world $(WORLD)) --hero $(HERO) --hud $(HUD) --hud2 '$(HUD2)' --out $(GENERATED)
-	$(AS) -m68000 -I $(GENERATED) -I $(SRC_DIR) $(VIEWER_DEFS) -al=$(BUILD_DIR)/viewer.lst -o $(BUILD_DIR)/viewer.o $(SRC_DIR)/viewer.s
+	$(PYTHON) $(TOOLS_DIR)/build_assets.py --rom $(ROM_FILE) --region $(REGION) --area $(AREA) --screen $(SCREEN) --camera $(CAMERA) $(if $(ALL),--all) $(if $(WORLD),--world $(WORLD)) --hero $(HERO) --hud $(HUD) --hud2 '$(HUD2)' --out $(GENERATED)
+	$(AS) -m68000 -I $(GENERATED) -I $(SRC_DIR) $(VIEWER_DEFS) $(SPEED_DEFS) -al=$(BUILD_DIR)/viewer.lst -o $(BUILD_DIR)/viewer.o $(SRC_DIR)/viewer.s
 	$(LD) $(LDFLAGS) -o $(BUILD_DIR)/viewer.elf $(BUILD_DIR)/viewer.o
 	$(PYTHON) $(TOOLS_DIR)/check_reach.py --nm $(NM) --text-base start --listing $(BUILD_DIR)/viewer.lst $(BUILD_DIR)/viewer.elf $(SRC_DIR)/viewer.s
 	$(OBJCOPY) -O binary $(BUILD_DIR)/viewer.elf $(BUILD_DIR)/viewer.bin

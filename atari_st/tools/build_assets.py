@@ -177,12 +177,17 @@ def main() -> int:
     parser.add_argument("--hud", default="16,0,0,0,0", help="the HUD first drawn: power,magic,experience,gold,seconds")
     parser.add_argument("--hud2", default="", help="a second HUD state drawn over the first (default: the same)")
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "build" / "generated")
+    parser.add_argument("--region", choices=("eu", "us"), default="eu",
+                        help="the ROM the build is for: eu, Faxanadu (Europe), the default; us, Faxanadu (USA), for `make NTSC=1`")
     args = parser.parse_args()
+    name = {"eu": "Faxanadu (Europe)", "us": "Faxanadu (USA)"}[args.region]
     if not args.rom.is_file():
-        raise SystemExit(f"{args.rom} is missing: put your Faxanadu (Europe) ROM there (it is never committed)")
+        raise SystemExit(f"{args.rom} is missing: put your {name} ROM there (it is never committed)")
     if not 0 <= args.camera <= sc.CAMERA_MAX:
         raise SystemExit(f"--camera is 0 to {sc.CAMERA_MAX}")
     rom = fr.Rom(args.rom)
+    if rom.region != args.region:
+        raise SystemExit(f"{args.rom} is not {name}: the PAL build (make) is for the Europe ROM, `make NTSC=1` for the USA ROM")
     a = fm.area(rom, args.area)
     # the start screen first, then the screens around it (breadth first): the viewer scrolls between them
     ids, frontier = [args.screen], [args.screen]
@@ -241,7 +246,7 @@ def main() -> int:
     scripts = isc.build(rom)                       # the interaction scripts, messages, portraits and town people (tools/iscripts.py describes the files)
     for name, data in scripts.items():
         (args.out / name).write_bytes(data)
-    (args.out / "iscript.inc").write_text(isc.equates(scripts), encoding="ascii")
+    (args.out / "iscript.inc").write_text(isc.equates(scripts, isc.blob_start(rom)), encoding="ascii")
     (args.out / "npcwalk.bin").write_bytes(isc.walk_file(rom))        # the people's behaviour scripts (src/town.s)
     town = isc.town_file(scripts)
     town_small = lz.pack(town)                     # the file the program reads once at the start (src/town.s), packed and unpacked where it lies
@@ -249,7 +254,7 @@ def main() -> int:
     town_comp = -(-len(town_small) // 4) * 4
     town_span = max(len(town), town_comp + lz.overrun(town_small) + 4)
     town_span += -town_span % 4
-    splash.emit(args.out)                          # the title, the intro and the ending (TITLE.DAT, INTRO.DAT, OUTRO.DAT, splash.inc)
+    splash.emit(args.out, rom)                        # the title, the intro and the ending (TITLE.DAT, INTRO.DAT, OUTRO.DAT, splash.inc)
     hero_blob = sc.hero_equip_assets(rom)
     hero_small = lz.pack(hero_blob)                # kept packed in the program; src/hero.s unpacks it when the equipment or the colours change
     if len(hero_small) % 2:

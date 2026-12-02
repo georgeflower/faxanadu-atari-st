@@ -8,7 +8,7 @@
 // outro:  RunOutro called from the title (Game_Init follows it in the game): the sprites and the interrupt counter of every frame, palette changes,
 //         pictures, name table and pattern tables at one frame.
 // A record i is the state before the i-th frame is run (the OAM is what the PPU got at the last NMI).
-import {Faxanadu, BTN} from "./faxanadu.mjs";
+import {Faxanadu, BTN, romLayout} from "./faxanadu.mjs";
 import fs from "fs";
 
 const out = process.argv[2];
@@ -65,11 +65,11 @@ const gold = {};
   const g = new Faxanadu();
   g.run(360);
   g.call("MMC1_UpdateROMBank", {x: 12}, 1);
-  g.call(0xA97D, {}, 1);
+  g.call(romLayout() === "prg0" ? g.romLabels.SplashAnimation_RunOutro[0] : 0xA97D, {}, 1);     // (the Europe ROM and PRG1 have it $4B further)
   const outro = {oam: [], ic: [], music: [], palette_changes: [], pictures: {}};
   const shots = new Set([10, 150, 300, 500, 700, 900, 2400, 2500]);
   let last = "";
-  for (let i = 0; i < 2700; i++) {
+  for (let i = 0; i < 4200; i++) {          // (with the US sound engine the ending is longer: its song 12 is)
     const p = hex(g.nes.ppu.vramMem.slice(0x3f00, 0x3f20));
     if (p !== last) { outro.palette_changes.push([i, p]); last = p; }
     outro.oam.push(oam(g).flat());

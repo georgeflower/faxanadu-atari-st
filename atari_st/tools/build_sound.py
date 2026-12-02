@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """Make the YM2149 sound data from the sounds the ROM plays: sound.bin for src/sound.s.
 
-    build_sound.py [--rec build/refnes/sound] [--out build/generated/sound.bin]
+    build_sound.py [--rec build/refnes/sound] [--out build/generated/sound.bin] [--rom ext/Faxanadu_Europe.nes] [--clock pal]
+
+The NTSC build (`make NTSC=1`) records the US ROM (`--rom ext/Faxanadu_USA.nes`, into build/refnes/sound_us) and converts its pitches with the NTSC
+CPU clock (`--clock ntsc`: its note table is tuned for 1,789,773 Hz, the Europe ROM's for 1,662,607); it plays one recorded frame per 60 Hz VBL.
 
 tools/record_sounds.py has the ROM's own sound engine play every song and sound effect in the headless NES (tools/refnes/soundrec.mjs)
 and writes what each channel sounds like after every frame. This turns that into YM2149 registers, one frame every 20 ms (the PAL
@@ -38,6 +41,16 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import lz  # noqa: E402
 
 PAL_CPU = 1662607.0                             # the Europe NES; its sound engine's note table is tuned for it
+NTSC_CPU = 1789773.0                            # the US NES (make NTSC=1, the US ROM's note table)
+CLOCKS = {"pal": PAL_CPU, "ntsc": NTSC_CPU}
+NES_CPU = PAL_CPU                               # the clock the periods are converted with (`use_clock`)
+LOOP_TOLERANCE = {PAL_CPU: 0.002, NTSC_CPU: 0.015}   # find_loop's, by the ROM
+
+
+def use_clock(name: str) -> None:
+    """Convert the periods with the PAL ("pal", the Europe ROM) or the NTSC ("ntsc", the US ROM) NES CPU clock from now on."""
+    global NES_CPU
+    NES_CPU = CLOCKS[name]
 YM_CLOCK = 2000000.0
 FRAME = 12
 SONG_MAX = 15360                                # the player's buffer for the unpacked song (SND_SONG_MAX in src/sound.s); the biggest song is 12,018
@@ -55,15 +68,15 @@ def ym_volume(v: int) -> int:
 
 
 def pulse_period(t: int) -> int:
-    return min(4095, max(1, round((t + 1) * YM_CLOCK / PAL_CPU)))
+    return min(4095, max(1, round((t + 1) * YM_CLOCK / NES_CPU)))
 
 
 def triangle_period(t: int) -> int:
-    return min(4095, max(1, round(2 * (t + 1) * YM_CLOCK / PAL_CPU)))
+    return min(4095, max(1, round(2 * (t + 1) * YM_CLOCK / NES_CPU)))
 
 
 def noise_period(p: int) -> int:
-    return min(31, max(1, round(p * YM_CLOCK / (16 * PAL_CPU))))
+    return min(31, max(1, round(p * YM_CLOCK / (16 * NES_CPU))))
 
 
 def ym_frame(state: list, triangle_level: int = TRIANGLE_LEVEL) -> tuple[bytes, int]:
@@ -153,11 +166,15 @@ def music_frames(rec: dict) -> list[bytes]:
     return frames
 
 
-def find_loop(frames: list[bytes]) -> tuple[int, int] | None:
+def find_loop(frames: list[bytes], tolerance: float | None = None) -> tuple[int, int] | None:
     """(start, length) of the loop a recording of a song ends in: frames[k] is nearly frames[k + length] for k >= start.
     Nearly, because the NES' length counters tick at a pace of their own and now and then end a note a frame earlier or later; the
-    shortest length with the fewest such differences is taken, and the start is after the last stretch of 32 frames of which half differ (an intro shorter than that is taken for part of the loop).
-    None when nothing repeats at least once whole."""
+    shortest length with the fewest such differences is taken (within `tolerance` of the fewest: 0.002, and 0.015 for the US ROM's songs, whose
+    jitter in jsnes' NTSC timing makes twice the loop a little closer: song 9 came out 5,120 frames long, not 2,560), and the start is after the last
+    stretch of 32 frames of which half differ before the first whole loop without one (an intro shorter than 32 frames is taken for part of the loop;
+    a burst of jitter later on put song 9's start at frame 5,735). None when nothing repeats at least once whole."""
+    if tolerance is None:
+        tolerance = LOOP_TOLERANCE[NES_CPU]
     n = len(frames)
     ids = {f: i for i, f in enumerate(dict.fromkeys(frames))}
     a = [ids[f] for f in frames]
@@ -171,13 +188,15 @@ def find_loop(frames: list[bytes]) -> tuple[int, int] | None:
     if not ratios:
         return None
     best = min(ratios.values())
-    length = min(l for l, r in ratios.items() if r <= best + 0.002)
+    length = min(l for l, r in ratios.items() if r <= best + tolerance)
     diff = [x != y for x, y in zip(a, itertools.islice(a, length, None))]
     start = 0
-    for k in range(len(diff) - 32, -1, -1):
-        if sum(diff[k:k + 32]) >= 16:                   # a note that comes a frame early or late differs for as long as it lasts: bursts of 20 are jitter
-            start = max(j for j in range(k, k + 32) if diff[j]) + 1
-            break
+    bursts = [k for k in range(len(diff) - 31) if sum(diff[k:k + 32]) >= 16]     # (a note that comes a frame early or late differs for as long as it lasts: bursts of 20 are jitter)
+    calm = next((k for k in range(len(diff)) if not any(k <= b < k + length for b in bursts)), len(diff))  # the first whole loop with no burst
+    before = [b for b in bursts if b < calm]
+    if before:
+        k = before[-1]
+        start = max(j for j in range(k, k + 32) if diff[j]) + 1
     return start, length
 
 
@@ -383,12 +402,15 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=root / "build" / "generated" / "sound.bin")
     parser.add_argument("--record", action="store_true",
                         help="record what is missing first (tools/record_sounds.py); when that cannot be done, write a sound.bin without sounds")
+    parser.add_argument("--rom", type=Path, default=None, help="the ROM to record (default the Europe ROM, ext/Faxanadu_Europe.nes)")
+    parser.add_argument("--clock", choices=sorted(CLOCKS), default="pal", help="the NES CPU clock of the ROM's note table: pal (Europe ROM), ntsc (US ROM)")
     args = parser.parse_args()
+    use_clock(args.clock)
     rec_dir = args.rec
     if args.record:
         try:
             import record_sounds
-            record_sounds.record(rec_dir)
+            record_sounds.record(rec_dir, rom=args.rom)
         except (Exception, SystemExit) as e:
             print(f"build_sound: no sounds ({e}); the ROM, node and the harness's packages are needed", file=sys.stderr)
             rec_dir = None

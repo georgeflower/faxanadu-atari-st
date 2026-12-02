@@ -1,4 +1,5 @@
-"""The sprites of the intro and of the ending, frame by frame, as the ROM's routines make them (bank 12, Europe addresses).
+"""The sprites of the intro and of the ending, frame by frame, as the ROM's routines make them (bank 12, Europe addresses, also the USA ROM PRG1's;
+the USA ROM PRG0, the disassembly's build, has the same tables $4B lower, `US_SHIFT`, which `Data` takes off for it).
 
 `SplashAnimation_RunIntro` ($A7E5, the hero walks away up the road) and `RunOutro` ($A97D, the hero walks away down to the left, two sparkles
 and a waterfall) are loops of one pass per NMI. Each pass moves the hero in 8.8 fixed point, picks one of the frame descriptors (`Frames`,
@@ -23,6 +24,7 @@ WATERFALL = (0x18, 0xE0, 0x78)            # first frame (2 frames, swapped every
 OUTRO_END_Y = 0xFA                        # loop 1 ends when the hero's y reaches this
 LOOP3_START_COUNT = 0x10                  # loop 3 sets the interrupt counter to $10 and waits for it to wrap: 240 NMIs
 NO_DRAW_Y = 0xF0                          # nothing is drawn at a line of $F0 or more
+US_SHIFT = 0x4B                           # PRG0's tables are this much lower (BYTE_ARRAY_PRG12__ab17 is $AB62 in Europe, and so on)
 
 
 def s8(v: int) -> int:
@@ -34,6 +36,7 @@ class Data:
 
     def __init__(self, rom: fr.Rom):
         self.b12 = rom.prg(12)
+        self.shift = US_SHIFT if rom.layout == "prg0" else 0
         self.frames = self._frames()
         self.intro_frame = list(self.at(INTRO_FRAMES, 20))
         self.outro_frame = list(self.at(OUTRO_FRAMES, 20))
@@ -44,13 +47,15 @@ class Data:
         self.sparkles = [dict(x=s[i], y=s[2 + i], vx=s[4 + i], vy=s[6 + i]) for i in range(2)]
 
     def at(self, addr: int, n: int) -> bytes:
+        """`n` bytes at a Europe address of a table (PRG0's are US_SHIFT lower)."""
+        addr -= self.shift
         return self.b12[addr - 0x8000:addr - 0x8000 + n]
 
     def _frames(self) -> list[dict]:
         """The 32 frame descriptors: dx, dy (signed), columns, rows, then rows * columns cells (tile, attributes) or None ($FF), row by row."""
         out = []
         for i in range(32):
-            p = self.at(FRAME_HI + i, 1)[0] << 8 | self.at(FRAME_LO + i, 1)[0]
+            p = (self.at(FRAME_HI + i, 1)[0] << 8 | self.at(FRAME_LO + i, 1)[0]) + self.shift      # (the ROM's pointer, as a Europe address)
             d = self.at(p, 4)
             q, cells = p + 4, []
             for _ in range(d[3]):

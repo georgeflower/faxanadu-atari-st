@@ -1,4 +1,8 @@
-"""The interaction scripts (IScripts), the messages, the portraits, the town people and the item pictures of the Europe ROM, as program data for the ST.
+"""The interaction scripts (IScripts), the messages, the portraits, the town people and the item pictures of the ROM, as program data for the ST.
+
+The addresses below are the Europe ROM's, and the USA ROM PRG1's (the author's; banks 12 and 13 are the Europe ROM's byte for byte). The USA ROM PRG0 (the
+disassembly's build) has the same scripts $4B lower in bank 12, where the labels put them (`ISCRIPT_ADDRS_L`, `ISCRIPT_ADDRS_U`, `ISCRIPT_REMEMBER_YOUR_MANTRA` to
+`ISCRIPT_HOURGLASS_GONE`): `layout(rom)` gives the ROM's own; the messages (bank 13) are the same bytes at the same place in all three.
 
 `build(rom)` returns three files (all numbers big endian unless a field says it is the ROM's own bytes):
 
@@ -49,6 +53,7 @@ SCRIPT_COUNT = 152
 TABLE_L, TABLE_U = 0x9FB6, 0xA04E               # the low and the high bytes of each script's address
 INTRO = 0xA0EA                                  # where the unused ids point
 BLOB_SHA1 = "38aeaf4e6dea2f10b73310befbc0ca20ccb65064"
+US_SHIFT = 0x4B                                 # PRG0 has the script tables and the blob this much lower
 
 MESSAGE_BANK, MESSAGES_START, MESSAGES_END = 13, 0x8300, 0xB3BA
 MESSAGE_COUNT = 193
@@ -89,18 +94,34 @@ LIST_OPS = (0x08, 0x11)                                      # their address is 
 ENDS = (0x00, 0x15, 0x17)                                    # no next action
 
 
+def layout(rom: fr.Rom) -> dict[str, int]:
+    """The ROM's script addresses in bank 12: blob_start, blob_end (the last byte), table_l, table_u, intro."""
+    if rom.layout == "prg0":
+        return {"blob_start": rom.label("ISCRIPT_REMEMBER_YOUR_MANTRA").addr, "blob_end": rom.label("SPLASHANIM_INTRO_PALETTE").addr - 1,
+                "table_l": rom.label("ISCRIPT_ADDRS_L").addr, "table_u": rom.label("ISCRIPT_ADDRS_U").addr, "intro": rom.label("ISCRIPT_INTRO").addr}
+    return {"blob_start": BLOB_START, "blob_end": BLOB_END, "table_l": TABLE_L, "table_u": TABLE_U, "intro": INTRO}
+
+
+def blob_start(rom: fr.Rom) -> int:
+    return layout(rom)["blob_start"]
+
+
 def script_blob(rom: fr.Rom) -> bytes:
-    return bytes(rom.cpu(SCRIPT_BANK, BLOB_START, BLOB_SIZE))
+    lay = layout(rom)
+    assert lay["blob_end"] - lay["blob_start"] + 1 == BLOB_SIZE
+    return bytes(rom.cpu(SCRIPT_BANK, lay["blob_start"], BLOB_SIZE))
 
 
 def script_pointers(rom: fr.Rom) -> list[int]:
     """The 152 addresses (bank 12) of the scripts by id."""
-    low, high = rom.cpu(SCRIPT_BANK, TABLE_L, SCRIPT_COUNT), rom.cpu(SCRIPT_BANK, TABLE_U, SCRIPT_COUNT)
+    lay = layout(rom)
+    low, high = rom.cpu(SCRIPT_BANK, lay["table_l"], SCRIPT_COUNT), rom.cpu(SCRIPT_BANK, lay["table_u"], SCRIPT_COUNT)
     return [low[i] | high[i] << 8 for i in range(SCRIPT_COUNT)]
 
 
 def script_offsets(rom: fr.Rom) -> list[int]:
-    return [p - BLOB_START for p in script_pointers(rom)]
+    base = blob_start(rom)
+    return [p - base for p in script_pointers(rom)]
 
 
 def decode(blob: bytes, pos: int) -> tuple[int, list[int], int]:
@@ -118,7 +139,7 @@ def decode(blob: bytes, pos: int) -> tuple[int, list[int], int]:
     return op, values, at
 
 
-def walk(blob: bytes, offset: int) -> dict[int, tuple[int, list[int]]]:
+def walk(blob: bytes, offset: int, base: int = BLOB_START) -> dict[int, tuple[int, list[int]]]:
     """Every action a script can reach from its offset (the entity byte skipped), following jumps and both ways of a branch: {offset: (opcode, operands)}.
     Raises when a path runs out of the blob, meets an unknown action or never ends."""
     seen: dict[int, tuple[int, list[int]]] = {}
@@ -131,7 +152,7 @@ def walk(blob: bytes, offset: int) -> dict[int, tuple[int, list[int]]]:
             op, values, nxt = decode(blob, pos)
             seen[pos] = (op, values)
             if op in JUMPS_AFTER or op == 0x17:
-                target = values[-1] - BLOB_START
+                target = values[-1] - base
                 if not 0 <= target < len(blob):
                     raise ValueError(f"jump at offset {pos} leaves the blob")
                 todo.append(target)
@@ -141,9 +162,9 @@ def walk(blob: bytes, offset: int) -> dict[int, tuple[int, list[int]]]:
     return seen
 
 
-def shop_list(blob: bytes, address: int) -> list[tuple[int, int]]:
-    """A shop list (an absolute ROM address): (item id, price) until the $FF."""
-    pos, out = address - BLOB_START, []
+def shop_list(blob: bytes, address: int, base: int = BLOB_START) -> list[tuple[int, int]]:
+    """A shop list (an absolute ROM address; `base` is the ROM's blob start): (item id, price) until the $FF."""
+    pos, out = address - base, []
     while blob[pos] != 0xFF:
         out.append((blob[pos], blob[pos + 1] | blob[pos + 2] << 8))
         pos += 3
@@ -490,12 +511,12 @@ def build(rom: fr.Rom) -> dict[str, bytes]:
     return {"iscript.bin": iscript_file(rom), "portraits.bin": portrait_file(rom), "npc.bin": npc_file(rom)}
 
 
-def equates(files: dict[str, bytes]) -> str:
-    """Numbers for the assembly (iscript.inc)."""
+def equates(files: dict[str, bytes], base: int = BLOB_START) -> str:
+    """Numbers for the assembly (iscript.inc); `base` is the ROM's blob start (`blob_start(rom)`), which the interpreter takes off a script's addresses."""
     iscript = parse_iscript_file(files["iscript.bin"])["offsets_at"]
     names = ("OFFSETS", "BLOB", "MSG_OFFSETS", "MESSAGES", "ITEM_PICTURES", "ITEM_COLOURS")
     lines = [f"    .equ ISCRIPT_{n}, {v}\n" for n, v in zip(names, iscript)]
-    lines += [f"    .equ ISCRIPT_COUNT, {SCRIPT_COUNT}\n", f"    .equ ISCRIPT_BASE, {BLOB_START}\n", f"    .equ MESSAGE_COUNT, {MESSAGE_COUNT}\n", f"    .equ ISCRIPT_BYTES, {len(files['iscript.bin'])}\n",
+    lines += [f"    .equ ISCRIPT_COUNT, {SCRIPT_COUNT}\n", f"    .equ ISCRIPT_BASE, {base}\n", f"    .equ MESSAGE_COUNT, {MESSAGE_COUNT}\n", f"    .equ ISCRIPT_BYTES, {len(files['iscript.bin'])}\n",
               f"    .equ PORTRAITS_BYTES, {len(files['portraits.bin'])}\n", f"    .equ NPC_BYTES, {len(files['npc.bin'])}\n"]
     kinds = parse_npc_file(files["npc.bin"])["kinds"]      # what a person's slot in the program needs (src/viewer.s: NPC_SLOT_RAM): the table and lists of poses, the keys and images
     lists = max(16 + sum(8 + 6 * len(cells) + 2 for cells in k["poses"]) for k in kinds)

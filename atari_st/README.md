@@ -39,7 +39,19 @@ Python is `python3`, or `python` where only that exists; `make PYTHON=...` picks
     make all        # build/FAXANADU.PRG, the start-up check
     make check      # unit tests
 
-The game will read the Europe ROM from `ext/Faxanadu_Europe.nes` (not in the repository). To run it in Hatari you also need a TOS image, for example EmuTOS 512k:
+The game will read the Europe ROM from `ext/Faxanadu_Europe.nes` (not in the repository). On a 60 Hz display (an NTSC ST, or a PAL ST set to 60 Hz) the game's disk holds every sixth frame back, so the game and the music keep the PAL speed (`make HOLD=` leaves that out).
+
+### NTSC / 60 Hz option
+
+    make NTSC=1     # build/Fax###N.st, from the USA ROM, played at the speed of the NTSC NES
+
+`NTSC=1` is for the USA ROM, `ext/Faxanadu_USA.nes` (*Faxanadu (USA)*, PRG1 tested; PRG0, which `make` in the root builds from the disassembly, works too; `ROM_FILE=...` takes another path):
+
+- the game switches the ST to 60 Hz when it starts, a PAL ST too, and puts it back when it ends (the screen must take 60 Hz: most colour monitors and TVs an ST is used with do)
+- the game and the music make one step per frame, as on an NTSC NES
+- the music is recorded from the USA ROM's own sound engine and its pitches are converted with the NTSC CPU clock (`MUSIC_CLOCK=ntsc`). With the wrong clock every note is about a semitone off.
+
+Give `NTSC=1` to every `make` you run: without it `make` builds the PAL version again (the Makefile warns). The build stops if the ROM is not the one it is for. At 60 Hz a frame has about 133,600 cycles instead of 160,000, so the busiest boss rooms slow down more often than at 50 Hz. To run it in Hatari you also need a TOS image, for example EmuTOS 512k:
 
     python3 tools/hatari_shot.py --tos etos512us.img
 

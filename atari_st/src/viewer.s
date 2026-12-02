@@ -189,6 +189,11 @@ start:
     move.w #5, -(%sp)
     trap #14                                | Setscreen: low resolution
     lea 12(%sp), %sp
+    .ifdef SPEED_NTSC                       | the NTSC build (make NTSC=1) makes a step every frame at 60 Hz, as the NTSC NES: a PAL ST is switched to 60 Hz (bit 1 of
+    lea old_sync(%pc), %a0                  | the sync mode clear) for all of it, the title, the game and the ending, and put back on the way out (viewer_quit)
+    move.b 0xFFFF820A, (%a0)
+    bclr #1, 0xFFFF820A
+    .endif
 
     pea hide_cursor(%pc)
     move.w #9, -(%sp)
@@ -450,6 +455,9 @@ viewer_quit:
     move.w #5, -(%sp)
     trap #14                                | Setscreen
     lea 12(%sp), %sp
+    .ifdef SPEED_NTSC
+    move.b old_sync(%pc), 0xFFFF820A        | 50 or 60 Hz, as TOS had it
+    .endif
 
     movea.l #PALETTE, %a2
     lea saved_palette(%pc), %a1
@@ -3935,6 +3943,14 @@ hud_states:                                 | last in .data, next to the code: t
 title_table:                                | PLAYER_TITLE_EXP_NEEDED (15 words), PLAYER_TITLE_GOLD (15 words)
     .incbin "title_table.bin"
     .even
+    .ifdef SPEED_NTSC
+old_sync:
+    .word 0                                 | the sync mode TOS had ($FF820A, high byte): the NTSC build switches to 60 Hz and puts it back on the way out (viewer_quit)
+    .endif
+    .ifdef HOLD_60HZ
+hold_count:
+    .word 0                                 | the VBLs at 60 Hz, 0 to 5: the sixth is held (frame.s, vbl_isr)
+    .endif
 
     .section .sounddata
 sound_bin:
