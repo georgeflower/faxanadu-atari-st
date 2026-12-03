@@ -308,3 +308,18 @@ class DiskTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class SilentDiskTests(unittest.TestCase):
+    """Fax093 and Fax094 went out without sound: built from a clean tree, the RAM labels the sound recorder needs were missing and
+    build_sound wrote an empty sound.bin without stopping. The disk build must stop instead, and the recorder makes the labels."""
+
+    def test_the_disk_build_requires_the_sounds(self):
+        mk = (Path(__file__).resolve().parents[1] / "Makefile").read_text()
+        self.assertIn("SOUND_REQUIRE=--require", mk)
+        self.assertIn("$(SOUND_REQUIRE)", mk)
+
+    def test_the_recorder_makes_the_ram_labels_when_they_are_missing(self):
+        src = (Path(__file__).resolve().parents[1] / "tools" / "record_sounds.py").read_text()
+        self.assertIn("ram_labels.py", src)
+

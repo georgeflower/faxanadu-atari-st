@@ -25,6 +25,9 @@ def record(out: Path, music_frames: int | None = None, sfx_frames: int = 300, jo
     or the ROM is missing."""
     if not (ROOT / "tools" / "refnes" / "node_modules" / "jsnes").is_dir():
         raise RuntimeError("npm install in tools/refnes first")
+    labels = ROOT / "build" / "refnes" / "ram_labels.json"
+    if not labels.is_file():                    # the harness needs the RAM labels; a clean build has none yet
+        subprocess.run([sys.executable, str(ROOT / "tools" / "ram_labels.py"), str(labels)], check=True)
     env = dict(os.environ)
     if rom is not None:
         if not Path(rom).is_file():

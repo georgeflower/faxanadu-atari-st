@@ -93,7 +93,7 @@ DISK_OBJ := $(BUILD_DIR)/obj
 diskbuild:
 	@mkdir -p $(dir $(SPEED_STAMP))
 	@printf 'NTSC=%s\n' '$(NTSC)' > $(SPEED_STAMP)
-	$(MAKE) --no-print-directory viewer BUILD_DIR=$(DISK_OBJ) ALL=1 WORLD=$(DISK_WORLD) VIEWER_DEFS="$(VIEWER_DEFS) $(DISK_DEFS)"
+	$(MAKE) --no-print-directory viewer BUILD_DIR=$(DISK_OBJ) ALL=1 WORLD=$(DISK_WORLD) VIEWER_DEFS="$(VIEWER_DEFS) $(DISK_DEFS)" SOUND_REQUIRE=--require
 disk viewerdisk: diskbuild
 	$(PYTHON) $(TOOLS_DIR)/make_disk.py --game $(DISK) $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)
 	@echo "The disk image: $(DISK)"
@@ -148,9 +148,10 @@ GENERATED := $(BUILD_DIR)/generated
 VIEWER_PRG := $(BUILD_DIR)/VIEWER.PRG
 .PHONY: viewer sound
 # The songs and sound effects come from recording the ROM's own sound engine in the headless NES (tools/refnes; node and npm install
-# there). Without them the viewer is built without sound.
+# there). Without them a test viewer is built without sound; the disk build stops instead.
 # The recordings of each ROM are kept in a folder of their own (SOUND_REC); MUSIC_CLOCK is the NES CPU clock the pitches are converted with.
-SOUND_ARGS = --record --rom $(ROM_FILE) --rec $(SOUND_REC) --clock $(MUSIC_CLOCK) --out $(GENERATED)/sound.bin
+# The game's disk never goes out silent: diskbuild passes --require, which stops the build when the sounds cannot be made.
+SOUND_ARGS = --record $(SOUND_REQUIRE) --rom $(ROM_FILE) --rec $(SOUND_REC) --clock $(MUSIC_CLOCK) --out $(GENERATED)/sound.bin
 sound:
 	$(PYTHON) $(TOOLS_DIR)/build_sound.py $(SOUND_ARGS)
 viewer:

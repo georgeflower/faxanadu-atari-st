@@ -402,6 +402,7 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=root / "build" / "generated" / "sound.bin")
     parser.add_argument("--record", action="store_true",
                         help="record what is missing first (tools/record_sounds.py); when that cannot be done, write a sound.bin without sounds")
+    parser.add_argument("--require", action="store_true", help="stop with an error instead of writing a sound.bin without sounds (the game's disk)")
     parser.add_argument("--rom", type=Path, default=None, help="the ROM to record (default the Europe ROM, ext/Faxanadu_Europe.nes)")
     parser.add_argument("--clock", choices=sorted(CLOCKS), default="pal", help="the NES CPU clock of the ROM's note table: pal (Europe ROM), ntsc (US ROM)")
     args = parser.parse_args()
@@ -413,6 +414,8 @@ def main() -> int:
             record_sounds.record(rec_dir, rom=args.rom)
         except (Exception, SystemExit) as e:
             print(f"build_sound: no sounds ({e}); the ROM, node and the harness's packages are needed", file=sys.stderr)
+            if args.require:
+                return 1
             rec_dir = None
     data, info = build(rec_dir)
     data = pack_songs(data)
