@@ -251,7 +251,9 @@ flow_tick:
     tst.w (%a1)
     bmi.s 72f
     clr.w (%a1)
-72: moveq #10, %d0
+72: lea hud_dirty(%pc), %a1                 | (the HUD's timers show it)
+    st (%a1)
+    moveq #10, %d0
     bsr.w sound_play_music
     lea cur_music(%pc), %a1
     move.w %d0, (%a1)

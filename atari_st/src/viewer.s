@@ -75,7 +75,12 @@
     .equ NPC_SLOT_RAM, NPC_IMAGES+SPRITE_IMAGE_BYTES*NPC_IMAGE_SLOTS
     .equ NPC_RAM_BYTES, 2*NPC_SLOT_RAM     | town.s: the pictures of the people of a screen (NPC_SLOTS slots), behind the package room
     .equ MARGIN_BYTES, SCREEN_LINES*8       | the clean copy of the right margin's first group (hud.s, clear_box)
-    .equ BUFFER_BYTES, 2*SCREEN_BYTES+2*REGION_BYTES+HERO_RAM_BYTES+MARGIN_BYTES+256 | two screens and two playfields, the first on a 256-byte boundary
+    .equ TIMER_TILE_BYTES, 3*4*32           | hud.s: the pictures of the HUD's three timers (Glove, Ointment, Hour Glass) in the HUD's colours, behind the margin's copy
+    .equ HM_BYTES, HERO_RAM_BYTES+MARGIN_BYTES+TIMER_TILE_BYTES | the hero's data, the margin's copy and the timers' pictures, one after the other
+    .equ HM_SPAN, (HM_BYTES+255)&-256       | the hero's data and the margin's copy, when they go first (buffers_place)
+    .equ BANK_ROOM, 0x10000-SCREEN_BYTES    | a screen that starts below this in a 64 KB bank has the second one in the same bank
+    .equ PLACE_PAD, 2*REGION_BYTES-BANK_ROOM-HM_SPAN+HM_SPAN-HM_BYTES | the most buffers_place leaves unused
+    .equ BUFFER_BYTES, 2*SCREEN_BYTES+2*REGION_BYTES+HM_BYTES+256+PLACE_PAD | two screens, two playfields, the hero's data, the margin's copy and the timers' pictures, from the first 256-byte boundary
     .equ HERO_X_MIN, 0                      | where he is at the left edge (he has walked off it): scrolls to the screen on the left
     .equ HERO_Y_MIN, 0                      | at the top of the playfield (the game's Player_PosY): scrolls to the screen above
     .equ BUILDING_AREA, 4
@@ -205,28 +210,10 @@ start:
     addq.l #2, %sp
     lea orig_screen(%pc), %a0
     move.l %d0, (%a0)
-    move.l %a3, %d0                         | the basepage; the image follows it, the screens follow the image
+    move.l %a3, %d0                         | the basepage; the image follows it, the screens and the playfields follow the image
     addi.l #0x100+image_size+255, %d0
     andi.l #-256, %d0
-    lea buf_a(%pc), %a0
-    move.l %d0, (%a0)+                      | buf_a
-    addi.l #SCREEN_BYTES, %d0
-    move.l %d0, (%a0)+                      | buf_b
-    addi.l #SCREEN_BYTES, %d0
-    move.l %d0, (%a0)+                      | pf_ptr: the playfield (208 lines) of the screen, without sprites
-    addi.l #REGION_BYTES, %d0
-    move.l %d0, (%a0)                       | next_ptr: the playfield of the screen scrolled to
-    addi.l #REGION_BYTES, %d0
-    lea hero_ram(%pc), %a0
-    move.l %d0, (%a0)                       | the hero's tiles and images (hero.s)
-    addi.l #HERO_RAM_BYTES, %d0
-    lea margin_ptr(%pc), %a0
-    move.l %d0, (%a0)                       | the clean copy of the right margin's first group (black but for the HUD's tiles there)
-    movea.l %d0, %a0
-    move.w #MARGIN_BYTES/4-1, %d1
-6:  clr.l (%a0)+
-    dbra %d1, 6b
-    addi.l #MARGIN_BYTES, %d0
+    bsr.w buffers_place                     | (in .text.early: the two screens in one 64 KB bank)
     lea game_start(%pc), %a0
     adda.l #hero_equip, %a0
     lea hero_pack(%pc), %a1
@@ -460,6 +447,7 @@ start:
     .endif
     bsr.w draw_hero
     bsr.w trainer_draw                      | the area and the screen under the HUD while the trainer is on
+    bsr.w mattock_hint                      | the keys of the Mattock in the left margin while he stands at the wall it breaks (src/hint.s)
 16: bsr.w catch_late                        | the pass came late: one more update of the game before its picture is shown
     bne.w 12b
     bsr.w present_swap
@@ -1035,7 +1023,8 @@ death_step:
     bsr.w death_fade
     moveq #8, %d0
     bsr.w sound_play_music
-    lea text_data+TEXT_DEATH(%pc), %a0
+    lea game_start(%pc), %a0                | (.rodata is out of a 16-bit reach from here in the JOYPAD+NPCS test builds)
+    adda.l #text_data+TEXT_DEATH, %a0
     bsr.w message_box
     bsr.w hero_respawn
 9:  movem.l (%sp)+, %d0-%d3/%a0
@@ -2624,10 +2613,10 @@ do_scroll:
     movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5-%a6
     rts
 
-| d0 = the screen to scroll to, d1 = 1 for the screen below, 0 for the one above. The ROM does nothing to the hero but put him at the
-| bottom ($C0, going up) or the top (0, going down) of the new screen at once; the picture moves 208 lines at 4 a frame under him
-| (after the same wait). Here the two playfields lie one after the other in memory (above: the new one first) and the window is
-| copied from a line of them that moves 16 lines every 4 frames; the last step may be shorter.
+| d0 = the screen to scroll to, d1 = 1 for the screen below, 0 for the one above. The ROM does not scroll here: the last picture stays, then
+| 7 black frames, then the new screen with the hero at the bottom ($C0, going up) or the top (0, going down) (AGENTS.md 5d). The port scrolls
+| (the author's choice, AGENTS.md 8): the two playfields lie one after the other in memory (above: the new one first) and the window is copied
+| from a line of them that moves 16 lines every 4 frames (the last step may be shorter), and the hero goes with the old picture (vs_step).
 do_vscroll:
     movem.l %d0-%d7/%a0-%a3/%a5-%a6, -(%sp)
     bsr.w hero_sync                         | (a change of equipment or colours unpacks the hero's data into the second playfield: not while it holds the next screen)
@@ -2659,6 +2648,8 @@ do_vscroll:
     | the viewport: its top line T in the two playfields (416 lines): d4 now, d3 at the end; the camera and the hero of the end
     move.w vscroll_down(%pc), %d6           | (draw_playfield clobbers the registers)
     lea hero_x(%pc), %a0
+    move.w 2(%a0), %d7                      | his y on the old screen: he goes with its picture (vs_step)
+    clr.w hero_mtick-hero_x(%a0)            | (Area_ScrollTo clears Player_MovementTick)
     move.w camera(%pc), %d4
     tst.w %d6
     bne.s 5f
@@ -2672,31 +2663,15 @@ do_vscroll:
     move.w #208, %d3
 6:  lea camera(%pc), %a1
     move.w %d5, (%a1)                       | the camera of the new screen: the hero is drawn with it
+    move.w %d4, %d5                         | (the first line)
     clr.w 6(%a0)
     clr.w 8(%a0)
     movea.l pf_ptr(%pc), %a2                | the lower playfield: up: next_ptr, down: pf_ptr
     tst.w %d6
     bne.s 7f
     movea.l next_ptr(%pc), %a2
-7:  move.w %d3, %d0
-    sub.w %d4, %d0                          | what is left (signed)
+7:  bsr.w vs_step                         | (blit.s) the next 16 lines, and where he is drawn
     beq.s 12f
-    bpl.s 9f
-    neg.w %d0
-    moveq #16, %d1
-    cmp.w %d1, %d0
-    bcc.s 10f
-    move.w %d0, %d1
-10: sub.w %d1, %d4                          | up: T goes down
-    bra.s 11f
-9:  moveq #16, %d1
-    cmp.w %d1, %d0
-    bcc.s 13f
-    move.w %d0, %d1
-13: add.w %d1, %d4
-11: move.w %d4, %d0
-    mulu.w #PF_STRIDE, %d0
-    add.l %a2, %d0
     lea view_src(%pc), %a0
     move.l %d0, (%a0)
     bsr.w wait_vbl
@@ -2706,7 +2681,11 @@ do_vscroll:
     moveq #1, %d0
     bsr.w copy_window_half
     bsr.w wait_vbl
-    bsr.w draw_hero
+    lea hero_y(%pc), %a0
+    move.w (%a0), -(%sp)
+    move.w %d1, (%a0)
+    bsr.w draw_hero                         | (draw_hero keeps the registers)
+    move.w (%sp)+, (%a0)
     lea pending_vtop(%pc), %a0
     move.w %d4, (%a0)
     bsr.w present_swap
@@ -3548,6 +3527,68 @@ catch_on:
     .byte 0                                 | set after the first pass
     .even
 
+| ---- Where the screens go (the start-up) ----
+| The shifter's screen address is two registers, the high byte ($FF8201) and the middle one ($FF8203), written one after the other (show_screen). The
+| shifter takes the address at the end of the vertical sync, where the VBL comes: when that falls between the two writes it takes the new middle byte with
+| the old high byte for a whole frame, an address 64 KB from both screens: a frame of noise (the author's report on Fax095; in Hatari one write in some
+| thousands of a pass that ends at the VBL). Where buf_a and buf_b lie depends on where TOS puts the program; they used to follow each other, so when
+| a 64 KB boundary lay between their starts every swap wrote two bytes. Here they always start in the same 64 KB bank: only the middle byte changes.
+| d0 = the first 256-byte boundary behind the image. Sets buf_a, buf_b, pf_ptr, next_ptr (the two playfields one behind the other), hero_ram and
+| margin_ptr (and clears the margin's copy); d0 = the end of it all (at most BUFFER_BYTES - 256 behind d0). Clobbers d1-d2, a0.
+| The order: the screens first when buf_a's offset in its bank is under BANK_ROOM; else the playfields first, if that puts buf_a there; else the
+| hero's data and the margin's copy first, and the screens from the next 64 KB boundary when they still do not fit (5,120 bytes unused at most).
+buffers_place:
+    move.l %d0, %d2
+    cmpi.w #BANK_ROOM, %d0
+    bcs.s 3f                                | the screens, the playfields, the hero
+    move.l %d0, %d1
+    addi.l #2*REGION_BYTES, %d1
+    cmpi.w #BANK_ROOM, %d1
+    bcc.s 1f
+    bsr.s 5f                                | the playfields, the screens, the hero
+    bsr.s 4f
+    bra.s 6f
+1:  bsr.s 6f                                | the hero, (a gap), the screens, the playfields
+    addi.l #255, %d2
+    andi.w #-256, %d2
+    cmpi.w #BANK_ROOM, %d2
+    bcs.s 2f
+    addi.l #0xFFFF, %d2
+    clr.w %d2
+2:  bsr.s 4f
+    bra.s 5f
+3:  bsr.s 4f
+    bsr.s 5f
+6:  lea hero_ram(%pc), %a0
+    move.l %d2, (%a0)                       | the hero's tiles and images (hero.s)
+    addi.l #HERO_RAM_BYTES, %d2
+    lea margin_ptr(%pc), %a0
+    move.l %d2, (%a0)                       | the clean copy of the right margin's first group (black but for the HUD's tiles there)
+    movea.l %d2, %a0
+    move.w #MARGIN_BYTES/4-1, %d1
+7:  clr.l (%a0)+
+    dbra %d1, 7b
+    addi.l #MARGIN_BYTES+TIMER_TILE_BYTES, %d2  | (the timers' pictures: hud_timers fills them before it uses them)
+    cmp.l %d2, %d0
+    bcc.s 8f
+    move.l %d2, %d0                         | the end, unless the hero's data came first
+8:  rts
+4:  lea buf_a(%pc), %a0                     | the two screens at d2
+    move.l %d2, (%a0)+
+    addi.l #SCREEN_BYTES, %d2
+    move.l %d2, (%a0)
+    addi.l #SCREEN_BYTES, %d2
+    bra.s 9f
+5:  lea pf_ptr(%pc), %a0                    | the two playfields at d2: pf_ptr (the playfield of the screen, without sprites), next_ptr (the screen scrolled to)
+    move.l %d2, (%a0)+
+    addi.l #REGION_BYTES, %d2
+    move.l %d2, (%a0)
+    addi.l #REGION_BYTES, %d2
+9:  cmp.l %d2, %d0
+    bcc.s 8b
+    move.l %d2, %d0                         | the end so far
+    rts
+
 | ---- The playfield and the window (src/viewer.s: draw_playfield, sw_chunk, scroll_copy_half; first in .text.early: in .text.late
 | they pushed .rodata out of the reach of .text, and after the early code that calls into .text they pushed .text out of its reach; here everything moves together) ----
 | Rows of a screen's blocks into a playfield, a block at a time (16 lines of 8 bytes, two a turn): a5 = the screen's block ids (16 to a row), a4 = the playfield,
@@ -3687,6 +3728,7 @@ copy_two:
     dbra %d2, 1b
     rts
 
+    .include "hint.s"                       | (the key hints: in .text.early, here at its start)
     .text
     .include "hud.s"
     .include "frame.s"
@@ -3696,6 +3738,7 @@ copy_two:
     .include "town.s"
     .include "enemy.s"
     .include "items.s"
+    .include "help.s"                       | (HELP in the player menu: in .herodata, behind .rodata, its first part, nearest to the code)
     .include "menu.s"
     .include "hero.s"
     .include "blit.s"                       | (its code is in .text.late)
@@ -4123,15 +4166,17 @@ stack_end:
     .even
 | The pass that runs him off the screen goes on in the ROM (AGENTS.md 5d, Scrolling between screens): the step that runs him off decodes the next screen's
 | blocks into the screen buffer (Area_LoadScrollData, 7 to 12 frames), then the sprites have this pass's update (Sprites_UpdateAll) against those blocks, one
-| update only, and are drawn; two frames later the sprites are gone (to the side the hero stays; up and down nothing is drawn) and the new screen's enemies are
+| update only, and are drawn; two frames later the sprites are gone (to the side the hero stays; up and down the ROM cuts to black) and the new screen's enemies are
 | put in the slots, which keep their x and y fractions (enemies_load). The picture moves about 8 frames after that (to the side; up and down later).
 | Here: the update at once (this pass's buttons, the blocks of the screen scrolled to), then the scroll's frames: three idle ones (four when the old playfield
 | is copied first: the frames the old preparation made late, AGENTS.md 5i, Timing), nine more with the last picture, the picture with the update in the next
-| two, then the hero alone (to the side) or no sprites (up and down). The main loop gives the new screen's enemies no update
-| in this pass (pass_enemies). d0 = 0 to the side, 1 up, 2 down (his y is the new screen's at once, $C0 or 0, as the ROM sets it before the update).
+| two, then the hero alone (up and down where he went off: the scroll carries him from there). The main loop gives the new screen's enemies no update
+| in this pass (pass_enemies). d0 = 0 to the side, 1 up, 2 down (his y is the new screen's, $C0 or 0, for the update, as the ROM sets it before
+| it, and the one he went off at again for the pictures of the wait: up and down he is drawn there in all of them).
 | Keeps every register.
 scroll_wait:
     movem.l %d0-%d7/%a0-%a3/%a5-%a6, -(%sp)
+    move.w hero_y(%pc), -(%sp)              | (up and down: his y on the old screen for the pictures of the wait)
     move.w %d0, %d6
     beq.s 1f
     lea hero_y(%pc), %a0
@@ -4150,6 +4195,8 @@ scroll_wait:
     lea cur_screen(%pc), %a0
     move.w %d5, (%a0)
     .endif
+    lea hero_y(%pc), %a0
+    move.w (%sp)+, (%a0)
     lea pf_job(%pc), %a0                    | the frames the old preparation made late (the next screen drawn at once, 673,000 cycles; up and down
     tst.l (%a0)                             | often a copy of the old playfield first, 150,000): waited for without a poll, so that the scroll keeps
     beq.s 31f                               | its length and every picture comes at the VBL it came at before
@@ -4182,10 +4229,8 @@ scroll_wait:
     .ifdef NPCS
     bsr.w npc_erase_boxes
     .endif
-    tst.w %d6
-    bne.s 3f
-    bsr.w draw_hero                         | to the side: the hero alone
-3:  bsr.w present_swap                      | frames 12 to 14
+    bsr.w draw_hero                         | the hero alone (up and down where he was: the picture carries him in the scroll)
+    bsr.w present_swap                      | frames 12 to 14
     bsr.w sw_poll
     bsr.w wait_vbl
     bsr.w sw_poll

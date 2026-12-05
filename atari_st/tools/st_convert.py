@@ -254,7 +254,22 @@ def _hud_places() -> dict[tuple[int, int], tuple[int, int]]:
 
 
 HUD_PLACES = _hud_places()
-TRAINER_LINES = (176, 188)          # the trainer's two words (src/trainer.s), at x 0 in the left margin, under the HUD
+TIMER_LINES = (131, 147, 163)       # the timers of the Glove, the Ointment and the Hour Glass (src/hud.s hud_timers), under "T:" in the left margin
+TRAINER_LINES = (182, 191)          # the trainer's two words (src/trainer.s), at x 0 in the left margin, under the timers
+
+
+def _timer_places() -> dict[tuple[int, int], tuple[int, int]]:
+    """Where the six tiles of each timer go: (timer, tile) -> (x, first line). Tiles 0-3 the item's picture (2x2 tiles at x 0 to 15: top left, top right,
+    bottom left, bottom right), 4 and 5 the two digits of its seconds (x 16 to 31), halfway down the picture. Drawn only while the timer runs."""
+    places = {}
+    for k, line in enumerate(TIMER_LINES):
+        for j in range(4):
+            places[(k, j)] = (8 * (j & 1), line + 8 * (j >> 1))
+        places[(k, 4)], places[(k, 5)] = (16, line + 4), (24, line + 4)
+    return places
+
+
+TIMER_PLACES = _timer_places()
 
 
 def ui_palette_row(rom: fr.Rom, palette_index: int) -> int:
@@ -354,6 +369,28 @@ def draw_hud(out: list[list[int]], rom: fr.Rom, palette_index: int, plan: Palett
         px = tiles.get(layout[r][c], rs.BLANK_TILE)
         for y in range(8):
             out[row * 8 + y][col * 8:col * 8 + 8] = px[y]
+    draw_timers(out, rom, palette_index, plan, state.get("timers"))
+
+
+def draw_timers(out: list[list[int]], rom: fr.Rom, palette_index: int, plan: PalettePlan, timers) -> None:
+    """The timers (a deliberate difference: the NES shows only the wing boots' seconds): `timers` = the seconds left of the Glove, the Ointment and the
+    Hour Glass, None or a negative number for one not running (nothing drawn). The picture is the item's in the HUD's colours, the seconds two digits."""
+    if not timers:
+        return
+    import itempics
+
+    bg, _ = palette_set(rom, palette_index)
+    palette = bg[ui_palette_row(rom, palette_index)]
+    raw, numbers = itempics.timer_pictures(rom)
+    digits = [rs.decode_tile(t) for t in gfx.hud_tile_data(rom, 0, 0)]
+    for k, value in enumerate(timers):
+        if value is None or value < 0:
+            continue
+        tiles = [rs.decode_tile(raw[n]) for n in numbers[k]] + [digits[gfx.DIGIT_0 + value // 10 % 10], digits[gfx.DIGIT_0 + value % 10]]
+        for j, px in enumerate(tiles):
+            x, line = TIMER_PLACES[(k, j)]
+            for y in range(8):
+                out[line + y][x:x + 8] = [plan.slot[palette[v] & 0x3F] for v in px[y]]
 
 
 def hud_margins(rom: fr.Rom, palette_index: int, plan: PalettePlan, state: dict | None = None) -> list[list[int]]:
@@ -649,6 +686,16 @@ def expected_scroll_screen(rom: fr.Rom, area_index: int, from_screen: int, to_sc
         out[ST_TOP + y][32:288] = row[start:start + 256]
     _put_hero(out, rom, hero, pal, plan, camera)
     return out
+
+
+def vscroll_hero_y(y_off: int, going_down: bool, first: int, last: int, top: int) -> int:
+    """The y the hero is drawn with (with the new screen's camera) while the picture scrolls up or down, the window's top at line `top` of the
+    416 (from `first` to `last`): he goes with the old picture (he was at `y_off` on it), and the difference to where the new screen puts him
+    (y 0 down, 192 up) is made up a little at each step (`vs_step` in src/blit.s; a deliberate difference, AGENTS.md 8)."""
+    left = last - top
+    diff = y_off - 208 if going_down else y_off + 16
+    scaled = int(diff * abs(left) / abs(last - first))            # (divs: towards zero)
+    return left + scaled + (0 if going_down else 192)
 
 
 def expected_vscroll_screen(rom: fr.Rom, area_index: int, from_screen: int, to_screen: int, going_down: bool, top: int, camera: int,

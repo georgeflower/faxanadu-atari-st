@@ -46,7 +46,8 @@
     .equ TB_MODE, 16                        | 0 MSG_UNSKIPPABLE, 1 MSG_QUESTION, 2 MSG
     .equ TB_Y, 18                           | the box's y
     .equ TB_QUIET, 20                       | 1: a message is typed at once and without the character sound (BUY_SELL_MENU's)
-    .equ TB_VARS_BYTES, 22
+    .equ TB_HINT, 22                        | 1: the keys of a question are on show under its text (tb_hint)
+    .equ TB_VARS_BYTES, 24
 
     .section .text.early,"ax"               | in front of the variables, like splash68.s: the main code has no room left behind them (link.ld)
 | ------------------------------------------------------------------------------------------------------------------ loading
@@ -90,6 +91,9 @@ town_load:
 | to 1 by an action that ends the script.
 iscript_run:
     movem.l %d0-%d7/%a0-%a6, -(%sp)
+    lea input_state+IN_ESCB(%pc), %a0       | Esc is B in a script's boxes (src/frame.s): it skips, says no, leaves a shop, and the Esc menu does not follow
+    move.b (%a0), -(%sp)
+    move.b #1, (%a0)
     lea town_sp(%pc), %a0
     move.l %sp, (%a0)                       | where an abort (Esc) goes back to
     move.l town_ptr(%pc), %d1
@@ -145,14 +149,15 @@ iscript_run:
     .ifdef NPCS
     bsr.w portrait_close                    | (and the portrait, with its colours)
     .endif
-9:  movem.l (%sp)+, %d0-%d7/%a0-%a6
-    rts
-
-| Esc in a wait: back to where iscript_run was called (the main loop sees the key too).
-town_abort:
-    movea.l town_sp(%pc), %sp
+9:  lea input_state+IN_ESCB(%pc), %a0
+    move.b (%sp)+, (%a0)
     movem.l (%sp)+, %d0-%d7/%a0-%a6
     rts
+
+| Esc in a wait (an IN_QUIT set before the script began): back to where iscript_run was called (the main loop sees the key too).
+town_abort:
+    movea.l town_sp(%pc), %sp
+    bra.s 9b
 
 | One frame in which the game stands still: the VBL, the keys, and the HUD if it changed. Esc leaves the script.
 town_tick:
@@ -432,12 +437,13 @@ op_add_item:
 | area (16 characters to a line) until A. The box took the place of the text box and the portrait: they are drawn again.
 op_password:
     bsr.w far_save_guru
-    move.w %d0, -(%sp)
-    bsr.w town_reopen
-    tst.w (%sp)+
+    tst.w %d0
     bne.s 1f
-    rts                                     | saved: the script goes on
-1:  lea pw_block(%pc), %a1
+    tst.b (%a5)                             | saved: the script goes on; when its next action is END the box is not drawn again only to go at once
+    bne.w town_reopen                       | (it came back for half a second after "Game saved.": the author, Fax095)
+    rts
+1:  bsr.w town_reopen
+    lea pw_block(%pc), %a1
     bsr.w pw_build
     movea.l %a1, %a0
     lea pw_text(%pc), %a1
@@ -1107,6 +1113,7 @@ tb_open:
     moveq #TB_GROUPS, %d2
     moveq #TB_HEIGHT, %d3
     bsr.w draw_box
+    clr.w TB_HINT(%a0)
     bsr.w tb_blank
     movem.l (%sp)+, %d0-%d4/%a3
     rts
@@ -1371,9 +1378,10 @@ tb_message:
     bra.w 1b
 5:  cmpi.w #3, TB_MODE(%a2)                 | mode 3 (the shop's): the end is the end, nothing waits
     beq.w 91f
-    moveq #2, %d0                           | the end: the up arrow (a question mark for a question), A goes on
+    moveq #2, %d0                           | the end: the up arrow (a question mark for a question, and the keys under it), A goes on
     cmpi.w #1, TB_MODE(%a2)
     bne.w 6f
+    bsr.w tb_hint
     moveq #3, %d0
 6:  bsr.w tb_arrow
     btst #7, %d3
@@ -1385,12 +1393,14 @@ tb_message:
     bra.w 80f
 7:  moveq #0, %d0                           | yes (or on): a question's text is blanked
     bsr.w tb_arrow_off
+    bsr.w tb_hint_off
     cmpi.w #1, TB_MODE(%a2)
     bne.w 91f
     bsr.w tb_blank
     bra.w 91f
 80: moveq #0, %d0
     bsr.w tb_arrow_off
+    bsr.w tb_hint_off
 90: moveq #1, %d0
     bra.w 99f
 91: moveq #0, %d0

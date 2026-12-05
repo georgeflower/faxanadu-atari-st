@@ -15,7 +15,7 @@ those of the ROM's frames, so after such an event the port gets them d frames ea
 (`retime`, the port's stream gets d pads of 0 more or fewer before the event; `--retime` does one pass of it).
 
 SEGMENT (JSON): area, screen, x, y, left (the flip bit: 1 faces left), hp, mp, exp, gold, title, weapon (255: none), armour, shield (255: none), magic,
-item, frames, policy, pads (a file, policy "pads"), reach (the bot's), jump (the bot jumps at enemies), heal (power under 40 is made 80 at the start of a pass, on both
+item, frames, policy ("fight", "pads" or "boss": botplay.mjs), kill (policy "boss"), pads (a file, policy "pads"), reach (the bot's), jump (the bot jumps at enemies), heal (power under 40 is made 80 at the start of a pass, on both
 sides), world ("1,2,3": the WORLD of the build), all (ALL=1), defs (more VIEWER_DEFS).
 
 Output (DIR, default build/sidebyside/NAME): rom/ (pads.bin, trace.bin, the ROM's pictures), port_trace.bin, report.txt (the first divergence of each
@@ -135,7 +135,9 @@ def make_args(seg: dict, frames: int) -> list[str]:
         if seg.get(key) not in (None, 0) or (key == "magic" and seg.get(key) is not None):
             defs += f" --defsym {sym}={seg[key]}"
     if seg.get("heal"):
-        defs += " --defsym REPLAY_HEAL=1"                            # (both sides: botplay.mjs heals the ROM's hero at the same place of the pass)
+        defs += " --defsym REPLAY_HEAL=1"
+    if seg.get("policy") == "boss":
+        defs += " --defsym REPLAY_POKES=1"                           # (the ROM side's writes of each pass, rom/pokes.bin: src/replay.s)                            # (both sides: botplay.mjs heals the ROM's hero at the same place of the pass)
     defs += " " + seg.get("defs", "")
     args = [f"AREA={seg['area']}", f"SCREEN={seg['screen']}", f"HERO={hero}", f"HUD={hud}", f"VIEWER_DEFS={defs.strip()}"]
     if seg.get("all", True) or seg.get("world"):
@@ -155,9 +157,12 @@ class Port:
 
     def __init__(self, seg: dict, pads: bytes, work: Path):
         self.seg, self.pads, self.work = seg, pads, work
+        self.ram = str(seg.get("ram", "0"))   # Hatari --memsize: 0 = 512 KB; "1" (1 MB) for a REPLAY build of many areas, whose recorder does not fit 512 KB
         gen = ROOT / "build" / "generated"
         gen.mkdir(parents=True, exist_ok=True)
         (gen / "replay.bin").write_bytes(pads)
+        if seg.get("policy") == "boss":
+            (gen / "replay_pokes.bin").write_bytes((work.parent / "rom" / "pokes.bin").read_bytes())
         subprocess.run(["make", "-C", str(ROOT), "viewer", *make_args(seg, len(pads))], check=True, capture_output=True)
         nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         self.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
@@ -167,7 +172,7 @@ class Port:
         self.tos = Path(__import__("os").environ.get("TOS", ""))
         work.mkdir(parents=True, exist_ok=True)
         (work / "c0.ini").write_text(f"savebin {work / 'ram0.bin'} 0 $80000\ncont\n", encoding="utf-8")
-        hs.run_hatari(self.hatari, self.tos, self.prg, work, 500, "0", f"b VBL > 499 :once :file {work / 'c0.ini'}\n", None)
+        hs.run_hatari(self.hatari, self.tos, self.prg, work, 500, self.ram, f"b VBL > 499 :once :file {work / 'c0.ini'}\n", None)
         ram = (work / "ram0.bin").read_bytes()
         self.base = ram.find(self.image[self.sym["start"]:self.sym["start"] + 48]) - self.sym["start"]
         assert self.base > 0, "the program is in memory"
@@ -181,7 +186,7 @@ class Port:
             for i, vbl in enumerate(part):
                 (self.work / f"{name}{i}.ini").write_text(f"savebin {self.work / f'{name}_{i}.bin'} 0 $80000\nm $ff8200-$ff8270\ncont\n", encoding="utf-8")
                 script += f"b VBL > {vbl} :once :file {self.work / f'{name}{i}.ini'}\n"
-            log = hs.run_hatari(self.hatari, self.tos, self.prg, self.work, max(part) + 1, "0", script, None)
+            log = hs.run_hatari(self.hatari, self.tos, self.prg, self.work, max(part) + 1, self.ram, script, None)
             chunks = re.split(r"(?m)^(?=00FF8200:)", log)[1:]
             assert len(chunks) == len(part), "every capture was made"
             for i, chunk in enumerate(chunks):

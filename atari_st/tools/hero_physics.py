@@ -409,6 +409,8 @@ def step(h: Hero, joy: int, changed: int, impassable: list[int], left_col: list[
     """One frame of the hero as GameLoop_UpdatePlayer runs it (without magic): the vertical part first, then the horizontal part."""
     attack_step(h, changed)
     event = vertical_step(h, joy, changed, impassable, **edges)
+    if event:
+        h.tick = 0                                                  # Area_ScrollTo clears Player_MovementTick
     if h.status & STATUS_KNOCKBACK:
         event = knockback_step(h, impassable, left_col, right_col) or event
         iframes_step(h)

@@ -30,8 +30,15 @@ item. Space: spell. Arrow keys = the
 stick. Tab: player menu. Return:
 pause. Esc: save or quit. T: trainer
 (no damage, area and screen shown).
-In menus fire or Space choose, Alt goes
-back.
+In menus and boxes fire or Space
+choose, Alt or Esc go back (no). Tab
+closes the menu again; HELP in it
+lists the keys.
+
+ITEMS: pick one with Tab > ITEM, then
+Down+Fire (or Down+Alt) on the ground.
+The Mattock breaks one wall in Trunk:
+stand facing it.
 
 Not as in the game: the timing of the
 intro, the ending and the fades is
@@ -39,3 +46,4 @@ approximate. The status bar is in the
 side margins, so the whole screen
 height is on show; experience and gold
 are shortened (1.0K, 10K, 1.0M).
+Glove/ointment/hourglass show seconds.

@@ -1,4 +1,4 @@
-| The player menu (the ROM's PlayerMenu_Show, Select/Tab): a box of six entries; the first five open a box of what he owns in that category (weapons, armours,
+| The player menu (the ROM's PlayerMenu_Show, Select/Tab): a box of six entries (and HELP, the port's seventh: src/help.s); the first five open a box of what he owns in that category (weapons, armours,
 | shields, spells, items) and choosing one wears it (Player_Equip: what was worn goes back into the list); inside a building nothing can be changed, and with
 | the Dragon Slayer on, nothing but the spells and items. The inventory is the block `inv` (items.s); the lists hold what is not worn. tools/enemy_model.py
 | (`menu_choose`, `equip`) is the reference and tests/test_menu.py checks it against the game.
@@ -258,7 +258,8 @@ menu_sound:
     movem.l (%sp)+, %d0-%d2/%a0-%a2
     rts
 
-| Waits for a new press of Up, Down, A or B: d0 = the pad's bits ($08, $04, $80, $40), or $100 when Esc was pressed.
+| Waits for a new press of Up, Down, A or B (Tab counts as B): d0 = the pad's bits ($08, $04, $80, $40), or $100 when Esc was pressed (in the player menu
+| Esc comes as B: IN_ESCB, src/frame.s).
 menu_input:
     movem.l %a0, -(%sp)
 1:  bsr.w wait_vbl
@@ -268,7 +269,10 @@ menu_input:
     bne.s 8f
     moveq #0, %d0
     move.b IN_PAD_NEW(%a0), %d0
-    andi.b #0xCC, %d0
+    btst #5, %d0                            | Tab (Select) is B here: it closes the whole menu, from any of its boxes
+    beq.s 2f
+    ori.b #0x40, %d0
+2:  andi.b #0xCC, %d0
     beq.s 1b
     bra.s 9f
 8:  move.w #0x100, %d0
@@ -306,7 +310,7 @@ menu_draw_top:
     moveq #3, %d0
     moveq #48, %d1
     moveq #5, %d2
-    moveq #112, %d3
+    move.w #128, %d3                        | (the ROM's box has six entries, 112 lines: HELP is the port's seventh, src/help.s)
     bsr.w draw_box
     lea menu_top_texts(%pc), %a0
     moveq #0, %d3
@@ -321,7 +325,7 @@ menu_draw_top:
     moveq #56, %d1
     bsr.w menu_arrow
 2:  addq.w #1, %d3
-    cmpi.w #6, %d3
+    cmpi.w #7, %d3
     bne.s 1b
     movem.l (%sp)+, %d0-%d3/%a0
     rts
@@ -384,6 +388,9 @@ menu_key:
 | The player menu: Select. Draws on the screen that is on show while the game stands still, as the message boxes do.
 player_menu:
     movem.l %d0-%d7/%a0-%a3, -(%sp)
+    lea hero_dead(%pc), %a0                 | Esc is B in the menu and its lists (IN_ESCB, src/frame.s): it closes them and the Esc menu does not follow
+    move.b input_state+IN_ESCB-hero_dead(%a0), -(%sp)
+    move.b #1, input_state+IN_ESCB-hero_dead(%a0)
     moveq #0x18, %d0
     bsr.w menu_sound
     bsr.w menu_bare                         | the ROM's menu takes every sprite off, the hero's too (jsnes: two frames after Select; boxsprites.mjs)
@@ -406,21 +413,26 @@ player_menu:
     beq.s 2f
     subq.w #1, %d4
     bpl.s 1b
-    moveq #5, %d4
+    moveq #6, %d4
     bra.s 1b
 2:  addq.w #1, %d4
-    cmpi.w #6, %d4
+    cmpi.w #7, %d4
     bne.s 1b
     moveq #0, %d4
     bra.s 1b
-5:  cmpi.w #5, %d4                          | the last entry, the player's status: B closes the whole menu
-    bne.s 6f
-    bsr.w menu_status
+5:  cmpi.w #5, %d4                          | the player's status and HELP: B closes the whole menu
+    bcs.s 6f
+    beq.s 3f
+    bsr.w menu_help
+    bra.s 9f
+3:  bsr.w menu_status
     bra.s 9f
 6:  move.w %d4, %d5
     bsr.w menu_category
 9:  bsr.w hud_mark                          | what he holds may have changed: the HUD's picture
     bsr.w box_leave
+    lea hero_dead(%pc), %a0
+    move.b (%sp)+, input_state+IN_ESCB-hero_dead(%a0)
     movem.l (%sp)+, %d0-%d7/%a0-%a3
     rts
 
@@ -627,17 +639,33 @@ hud_item_picture:
     lea items_data+ITEMS_PICTURES(%pc), %a0
     lsl.w #2, %d0
     lea (%a0,%d0.w), %a0
+    bsr.s item_four
+    bra.s 9f
+8:  moveq #31, %d0                          | none: four blank tiles
+2:  clr.l (%a1)+
+    dbra %d0, 2b
+9:  movem.l (%sp)+, %d0-%d3/%a0-%a1
+    rts
+
+| The picture of a timer of the HUD (hud_timers): d0.w = 0 the Glove, 1 the Ointment, 2 the Hour Glass, a1 = where its four tiles go (128 bytes), in the HUD's
+| colours of cur_pal. The tile numbers are the last 16 bytes of items.bin (tools/itempics.py). Keeps every register.
+timer_picture:
+    movem.l %d0-%d3/%a0-%a1, -(%sp)
+    lea items_end-16(%pc), %a0
+    lsl.w #2, %d0
+    adda.w %d0, %a0
+    bsr.s item_four
+    movem.l (%sp)+, %d0-%d3/%a0-%a1
+    rts
+
+| a0 = four tile numbers of items.bin, a1 = where their 128 bytes go. Clobbers d0, d3, a0, a1.
+item_four:
     moveq #3, %d3
 1:  moveq #0, %d0
     move.b (%a0)+, %d0
     bsr.w item_tile
     lea 32(%a1), %a1
     dbra %d3, 1b
-    bra.s 9f
-8:  moveq #31, %d0                          | none: four blank tiles
-2:  clr.l (%a1)+
-    dbra %d0, 2b
-9:  movem.l (%sp)+, %d0-%d3/%a0-%a1
     rts
 
 | ---------------------------------------------------------------------------------------------------------------------- the PLAYER entry
@@ -754,7 +782,7 @@ menu_arrow_text:
     .asciz ">"
     .even
 menu_top_texts:
-    .word TEXT_TOP_0, TEXT_TOP_1, TEXT_TOP_2, TEXT_TOP_3, TEXT_TOP_4, TEXT_TOP_5
+    .word TEXT_TOP_0, TEXT_TOP_1, TEXT_TOP_2, TEXT_TOP_3, TEXT_TOP_4, TEXT_TOP_5, TEXT_TOP_6
 menu_none_texts:
     .word TEXT_NONE_0, TEXT_NONE_1, TEXT_NONE_2, TEXT_NONE_3, TEXT_NONE_4
 status_label_texts:                         | RANK:, NEXT EXP:, WEAPON:, ARMOR:, SHIELD:, MAGIC:, ITEM: (9 characters each, with their blanks)
@@ -770,5 +798,6 @@ menu_name_texts:
     .section .herodata
 items_data:                                 | tools/itempics.py: the slots of the HUD's colours by palette set, the item pictures' tile numbers, the tiles
     .incbin "items.bin"
+items_end:
     .even
     .text

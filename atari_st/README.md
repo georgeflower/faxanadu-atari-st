@@ -24,6 +24,12 @@ Still being worked on:
 
 The plan is in `PLAN.md`, and `AGENTS.md` has everything else.
 
+## Playing
+
+The keys are in `disk/README.TXT` and in the game: Tab opens the player menu, whose last entry, HELP, lists them. In every box and menu fire or Space choose, Alternate or Esc go back; a yes-or-no question says which key is which. Tab closes the menu again.
+
+Using items: select it with Tab > Items, then Down+Fire (or Down+Alt) on the ground. The Mattock breaks one wall in Trunk: stand facing it (the left margin then says DOWN + FIRE).
+
 ## Build
 
 You need Python 3, `make` and the GNU m68k binutils (`as`, `ld`, `objcopy`, `nm`). The Makefile finds them by itself under either name they come with, and the tools and tests use the same ones:

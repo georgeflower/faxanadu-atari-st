@@ -428,6 +428,48 @@ en_aligned_h:                               | (a loop: an aligned tile is one in
     dbra %d7, 1b
     rts
 
+| The next step of a scroll up or down (do_vscroll): d3 = the window's top line in the two playfields at the end, d4 = now, d5 = at the start,
+| d6 = 1 down, 0 up, d7 = his y on the old screen, a2 = the lower playfield. Z set: the scroll is over. Else d4 has moved 16 lines (or what is left),
+| d0 = the window's first line in memory, and d1 = the y to draw him with (the new screen's camera): he goes with the old picture, and the
+| difference to where the new screen puts him (y 0 down, 192 up: 8 to 16 lines) is made up a little at each step (a deliberate difference, AGENTS.md 8).
+vs_step:
+    move.w %d3, %d0
+    sub.w %d4, %d0
+    beq.s 9f
+    cmpi.w #16, %d0
+    ble.s 1f
+    moveq #16, %d0
+1:  cmpi.w #-16, %d0
+    bge.s 2f
+    moveq #-16, %d0
+2:  add.w %d0, %d4
+    move.l %d2, -(%sp)
+    move.w %d3, %d1
+    sub.w %d4, %d1                          | the lines still to go (signed)
+    move.w %d1, %d0
+    bpl.s 3f
+    neg.w %d0
+3:  move.w %d7, %d2                         | his line in the two playfields, less the new screen's: down y - 208, up y + 16
+    addi.w #16, %d2
+    tst.w %d6
+    beq.s 4f
+    subi.w #208+16, %d2
+4:  muls.w %d2, %d0
+    move.w %d3, %d2
+    sub.w %d5, %d2
+    bpl.s 5f
+    neg.w %d2
+5:  divs.w %d2, %d0                         | that difference, scaled down with the lines still to go
+    add.w %d0, %d1
+    tst.w %d6
+    bne.s 6f
+    addi.w #192, %d1                        | up: the new screen puts him at 192
+6:  move.w %d4, %d0
+    mulu.w #PF_STRIDE, %d0
+    add.l %a2, %d0                          | (not 0: Z clear)
+    movem.l (%sp)+, %d2                     | (movem keeps the flags)
+9:  rts
+
     .section .text.early,"ax"
     .even
 | The enemy images the package leaves to the program (tools/enemy_data.py, derive_images: an image that is another one mirrored is zeros in the file). In: a1 =

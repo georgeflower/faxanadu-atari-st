@@ -296,6 +296,9 @@ class TilteExplosionOnTheStTests(unittest.TestCase):
             for c in candidates:
                 expected = sc.expected_screen(rom, 0, 4, camera, state=dict(hp=hud[0], mp=hud[1], experience=int.from_bytes(hud[2:4], "big"), gold=int.from_bytes(hud[4:8], "big"), seconds=hud[8]),
                                               hero=sc.Hero(word("hero_x"), word("hero_y"), 0, 255, 0, word("hero_frame"), bool(word("hero_flip"))))
+                inv = word.raw("inv", 38)                                            # the HUD's timers: the scene runs the Hour Glass
+                hg = word("hourglass")
+                sc.draw_timers(expected, rom, pal, plan, tuple(-1 if v == 255 else v for v in (inv[31], inv[32])) + (-1 if hg >= 0x8000 else hg,))
                 if c is not None and 1 <= c <= 15:
                     sprites = [fs.Sprite(x, y, t, a) for y, t, a, x in burst_pieces(rom, sx, sy, c)]
                     for (x, line), col in fs.sprite_layer(sprites, tiles, palettes).items():

@@ -107,7 +107,7 @@ enemies_load:
     lea KIND_BYTES(%a0), %a0
     bra.s 2b
 3:  move.b %d0, E_ENT(%a3)
-    clr.b E_FLAGS(%a3)
+    bsr.w en_load_flags                     | (the flags: 0, an item that hides hidden; src/water.s, .text.late)
     move.b %d1, E_X(%a3)                    | (the fractions of x and y stay what the slot had: Sprites_PopulateNextAvailableSprite does not set them)
     move.b %d2, E_Y(%a3)
     clr.b E_PHASE(%a3)                      | (Ripasheiku too: the first op, SWITCH_BEHAVIOR, adds one, so its first update is step 1; it used to be put in

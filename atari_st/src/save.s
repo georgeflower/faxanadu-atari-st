@@ -262,6 +262,8 @@ save_guru:
 
 save_title:
     movem.l %d1-%d7/%a0-%a3, -(%sp)
+    lea input_state+IN_ESCB(%pc), %a0
+    st (%a0)                                | the title keeps Esc in its message box (it leaves)
     lea sv_song(%pc), %a0
     move.w #8, (%a0)                        | the title's song (CONTINUE leaves it on)
     bsr.w sv_read
@@ -284,7 +286,9 @@ save_title:
 6:  moveq #1, %d0
     bra.s 9f
 7:  moveq #0, %d0
-9:  movem.l (%sp)+, %d1-%d7/%a0-%a3
+9:  lea input_state+IN_ESCB(%pc), %a0
+    clr.b (%a0)
+    movem.l (%sp)+, %d1-%d7/%a0-%a3
     rts
 
 | Esc in the game (the main loop, after input_poll). The ending keeps Esc as it was: it leaves.

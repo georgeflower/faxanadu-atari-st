@@ -579,7 +579,8 @@ class ViewerTests(unittest.TestCase):
     def vscroll_test(self, down: bool) -> None:
         """Trunk (area 1): screen 3 has screen 4 above it (and 4 has 3 below). The hero stands at the top (or the bottom) and the stick is
         pushed (poked): the picture is captured at several moments; each must be the two playfields one above the other, the window
-        from the line the program reports (pending_vtop), the hero fixed where the game puts him (y 192 going up, 0 going down), and
+        from the line the program reports (pending_vtop), the hero carried by the old picture (`st_convert.vscroll_hero_y`: on it he moves
+        a line or two a step towards where the new screen puts him, y 192 going up, 0 going down; the ROM cuts to black, AGENTS.md 8), and
         at the end the new screen with the camera of its hero."""
         import faxanadu_rom as fr
         import hatari_shot as hs
@@ -604,7 +605,7 @@ class ViewerTests(unittest.TestCase):
         joy = base + sym["input_state"] + 259
         (work / "go.ini").write_text(f"memwrite ${joy:x} {'0x02' if down else '0x01'}\ncont\n", encoding="utf-8")
         (work / "let_go.ini").write_text(f"memwrite ${joy:x} 0x00\ncont\n", encoding="utf-8")
-        moments = [610, 625, 640, 655, 670, 685, 700, 715, 730, 760]
+        moments = list(range(604, 762, 2))                      # (a step every 4 VBLs: every one of them seen)
         for v in moments:
             (work / f"cap{v}.ini").write_text(f"savebin {work / f'ram{v}.bin'} 0 $80000\nm $ff8200-$ff8260\ncont\n", encoding="utf-8")
         script = f"b VBL > 599 :once :file {work / 'go.ini'}\nb VBL > 602 :once :file {work / 'let_go.ini'}\n"
@@ -615,7 +616,7 @@ class ViewerTests(unittest.TestCase):
         self.assertEqual(len(bases), len(moments))
         rom = fr.Rom(ROM)
         state = dict(hp=16, mp=0, experience=0, gold=0, seconds=0)
-        seen, late = [], []
+        seen, late, carried = [], [], []
         for v, shown in zip(moments, bases):
             ram = (work / f"ram{v}.bin").read_bytes()
             word = lambda name: int.from_bytes(ram[base + sym[name]:base + sym[name] + 2], "big", signed=True)
@@ -626,8 +627,11 @@ class ViewerTests(unittest.TestCase):
                 continue                                           # not started yet
             seen.append(top)
             if top != -1:
-                hero = sc.Hero(144, 0 if down else 192, 0, 255, 0, 0, True)
+                # the hero goes with the old picture (a deliberate difference: the ROM cuts to black; AGENTS.md 8)
+                first, last = (8, 208) if down else (208, sc.CAMERA_MAX)
+                hero = sc.Hero(144, sc.vscroll_hero_y(192 if down else 0, down, first, last, top), 0, 255, 0, 0, True)
                 expected = sc.expected_vscroll_screen(rom, 1, start, target, down, top, 0 if down else sc.CAMERA_MAX, state=state, hero=hero)
+                carried.append((top, hero.y - (0 if down else sc.CAMERA_MAX) + top - (208 if not down else 0)))
             else:
                 hero = sc.Hero(144, 0 if down else 192, 0, 255, 0, 0, True)
                 expected = sc.expected_screen(rom, 1, target, 0 if down else sc.CAMERA_MAX, state=state, hero=hero)
@@ -635,6 +639,13 @@ class ViewerTests(unittest.TestCase):
             self.assertEqual(bad[:5], [], f"VBL {v}, top {top}, screen {cur}: {len(bad)} pixels differ")
         self.assertGreaterEqual(len(seen), 5, f"tops seen: {seen}")
         self.assertEqual(seen[-1], -1, f"tops seen: {seen}")
+        # his line on the old screen's picture: where he was (192 or 0) at first, then a little nearer his new place at each step, never back
+        y_off, y_end = (192, 208) if down else (0, -16)
+        lines = [y for _, y in carried]
+        self.assertTrue(all(min(y_off, y_end) <= y <= max(y_off, y_end) for y in lines), carried)
+        self.assertEqual(lines, sorted(lines, reverse=not down), carried)
+        self.assertTrue(all(abs(b - a) <= 2 for a, b in zip(lines, lines[1:])), carried)
+        self.assertGreaterEqual(len(set(t for t, _ in carried)), 12, carried)
         self.assertEqual(late[-1], late[0], f"frames that took longer than 20 ms during the scroll: {late}")
 
     def test_the_window_follows_the_hero_up_the_screen(self) -> None:

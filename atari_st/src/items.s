@@ -35,9 +35,8 @@ beh_item:
     bcc.w beh_random_item
     bra.w beh_drop_item
 
-item_gone:                                  | Sprites_Remove
-    move.b #0xFF, E_ENT(%a3)
-    bra.w en_behaviour_end
+item_gone:                                  | Sprites_Remove (src/water.s: also the flag of en_load_flags, so the empty slot is as the ROM's)
+    bra.w item_remove
 
 beh_ointment:                               | the ointment lies about while its effect is not in force, and falls to the ground
     lea inv+INV_OINTMENT(%pc), %a0
@@ -222,6 +221,10 @@ items_tick:
     move.w (%a0), %d0
     andi.w #0x3F, %d0
     bne.w 9f
+    move.b inv+INV_GLOVE(%pc), %d0          | the HUD's timers count down with them (hud_timers): it is drawn again when one was in force
+    and.b inv+INV_OINTMENT(%pc), %d0
+    and.b hourglass+1(%pc), %d0
+    move.w %d0, -(%sp)                      | (after the second: a message on the way may have drawn the HUD already)
     lea hourglass(%pc), %a1                 | the hour glass first, then the wing boots
     tst.w (%a1)
     bmi.s 1f
@@ -250,6 +253,11 @@ items_tick:
     lea INV_OINTMENT(%a2), %a1
     lea text_data+TEXT_OINTMENT_GONE(%pc), %a0
     bsr.s item_count
+    move.w (%sp)+, %d0
+    tst.b %d0
+    bmi.s 9f
+    lea hud_dirty(%pc), %a0
+    st (%a0)
 9:  movem.l (%sp)+, %d0-%d1/%a0-%a2
     rts
 
@@ -823,6 +831,7 @@ timers_clear:
     move.b #0xFF, INV_GLOVE(%a0)
     move.b #0xFF, INV_OINTMENT(%a0)
     andi.b #0xEF, INV_QUESTS(%a0)
+    bsr.w hud_mark                          | (the HUD's timers go)
     movem.l (%sp)+, %a0
     rts
 

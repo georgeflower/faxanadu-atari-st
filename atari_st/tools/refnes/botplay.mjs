@@ -3,7 +3,10 @@
 // every frame in the record layout of src/replay.s.
 //   node botplay.mjs SEGMENT.json OUTDIR
 // SEGMENT: {lead ([[pad, frames], ...] pressed before the bot takes over), area, screen, region (for areas past Eolis), x, y, left (the sprite flip bit, $40 of Player_Flags), hp, mp, exp, gold, title, weapon, armour,
-//   shield, magic, item, frames, policy ("fight" or "pads"), pads (a file of one pad a frame, for "pads"), png_every (0: none), heal (keep him alive), cast (Up and B every that many passes), jump}
+//   shield, magic, item, frames, policy ("fight" or "pads"), pads (a file of one pad a frame, for "pads"), png_every (0: none), heal (keep him alive), cast (Up and B every that many passes), jump,
+//   kill (policy "boss": {x, y, dy, hp, how: "sword", "spell" or "mix" (a spell, the sword `gap` passes later)}: the boss is given hp (1) hit points and held at x, y, the hero beside it at its y + dy swings or casts until
+//   it dies, then he is put on each drop in turn until none is left (with item: 1 the item the boss leaves first, once it shows); what is written into the RAM is also written to pokes.bin, POKE bytes a pass, for the
+//   port's replay: src/replay.s, REPLAY_POKES)}
 // OUTDIR gets pads.bin (what was pressed, one byte a frame), trace.bin (REC bytes a frame, the state before the pad of that frame), and with png_every
 // rom_NNNNN.ppm, the picture after frame NNNNN.
 import {newTown, newOutside, BTN} from "./faxanadu.mjs";
@@ -108,13 +111,48 @@ function fight(f) {
   return pad;
 }
 
+// the policy "boss": the bosses' entities (the ROM's category 7), the writes of a pass (mask: 1 the hero's x, y and facing, 2 the boss's x and y, 4 its hit
+// points; then hero x, y, facing (1: right, Player_Flags bit 6), the boss's slot, x, y, hit points)
+const BOSSES = [0x11, 0x2D, 0x2E, 0x2F, 0x30, 0x31, 0x32, 0x33], POKE = 8;
+let bossHp = false;
+function bossPass(f, poke) {
+  const k = seg.kill;
+  let pad = 0, boss = -1;
+  const drops = [];
+  for (let i = 0; i < 8; i++) {
+    const e = slot(i, "Entities");
+    if (BOSSES.includes(e)) boss = i;
+    if (e === 1 || e === 2) drops.push(i);
+    if (k.item && e >= 0x48 && e <= 0x60 && !(slot(i, "Flags") & 0x10)) drops.unshift(i);   // (kill.item: what the boss leaves is picked up first)
+  }
+  if (boss >= 0) {
+    poke[0] |= 2; poke[4] = boss; poke[5] = k.x; poke[6] = k.y;
+    g.wr(g.addr("CurrentSprites_XPos_Full") + boss, k.x); g.wr(g.addr("CurrentSprites_YPos") + boss, k.y);
+    if (!bossHp) { bossHp = true; poke[0] |= 4; poke[7] = k.hp ?? 1; g.wr(g.addr("CurrentSprites_HP") + boss, poke[7]); }
+    const right = k.x < 40 ? 0 : 1, hx = right ? k.x - 20 : k.x + 20;     // (he faces the boss: Player_Flags bit 6 set faces right)
+    poke[0] |= 1; poke[1] = hx; poke[2] = (k.y + (k.dy ?? 0)) & 255; poke[3] = right;
+    if (k.how === "spell") { if (f % 32 === 0) pad = 0x08 | 0x40; }
+    else if (k.how === "mix") { if (f % 32 === 0) pad = 0x08 | 0x40; else if (f % 32 === (k.gap ?? 6) || f % 32 === (k.gap ?? 6) + 1) pad = 0x40; }
+    else if (f % 32 < 2) pad = 0x40;
+  } else if (drops.length) {
+    const i = drops[0];
+    const cy = slot(i, "YPos"), hy = g.rd("Player_PosY");             // (on it; down only by falling, so that he does not go off the bottom)
+    poke[0] |= 1; poke[1] = slot(i, "XPos_Full"); poke[2] = cy < hy + 16 ? (cy - 16) & 255 : hy; poke[3] = g.rd("Player_Flags") & 0x40 ? 1 : 0;
+  }
+  if (poke[0] & 1) {
+    g.wr("Player_PosX_Block", poke[1]); g.wr("Player_PosY", poke[2]);
+    g.wr("Player_Flags", (g.rd("Player_Flags") & ~0x40) | (poke[3] ? 0x40 : 0));
+  }
+  return pad;
+}
+
 // One pad a pass of the game loop, given where the loop has the buttons the NMI read (Game_MainLoop, after WaitForNextFrame): there the state is recorded
 // (the state after the pass before), the pad is chosen, and Joy1_ButtonMask and Joy1_ChangedButtonMask are made from it as Input_HandleOnInterrupt does
 // (the controller is set to it as well, so the next NMI reads it as the previous mask). A pass of the port's loop is one poll (src/replay.s): record k
 // of both is the state after k passes. Frames in which the loop does not pass there (a scroll, a box, a door) take no pad.
 const given = seg.policy === "pads" ? fs.readFileSync(seg.pads) : null;
 const frames = given ? Math.min(seg.frames ?? given.length, given.length) : seg.frames;
-const pads = Buffer.alloc(frames), trace = Buffer.alloc(frames * REC);
+const pads = Buffer.alloc(frames), trace = Buffer.alloc(frames * REC), pokes = Buffer.alloc(frames * 8);
 const hook = g.romLabels["Game_MainLoop"][0] + 11 - 1;               // (LDX, TXS, LDX, JSR MMC1_UpdateROMBank, JSR WaitForNextFrame: 11 bytes)
 // Probes (environment): UPDATES=file writes a JSON record at every entry of Sprites_UpdateAll ("update") and after every frame ("frame"): the frame, the pass,
 // Screen_ScrollDirection, the scroll registers, the screen, the hero's x, Random_Offset, every CurrentSprites_ array, the sprites jsnes shows (their x) and, for
@@ -133,7 +171,7 @@ cpu.emulate = function () {
     idle = 0;
     const f = passes++;
     record().copy(trace, f * REC);
-    let pad = given ? given[f] : fight(f);
+    let pad = given ? given[f] : seg.policy === "boss" ? bossPass(f, pokes.subarray(f * POKE, (f + 1) * POKE)) : fight(f);
     let lead = 0;                                                    // (seg.lead: [[pad, frames], ...] pressed first, then the bot)
     for (const [p, n] of seg.lead ?? []) { if (f < lead + n) { pad = p; break; } lead += n; }
     pads[f] = pad;
@@ -166,6 +204,7 @@ for (let n = 0; passes < frames && n < frames * 4 + 1000; n++) {
 }
 fs.writeFileSync(path.join(outDir, "pads.bin"), pads.subarray(0, passes));
 fs.writeFileSync(path.join(outDir, "trace.bin"), trace.subarray(0, passes * REC));
+if (seg.policy === "boss") fs.writeFileSync(path.join(outDir, "pokes.bin"), pokes.subarray(0, passes * POKE));
 if (updLog) fs.writeFileSync(process.env.UPDATES, JSON.stringify(updLog));
 if (process.env.RAMDUMP) fs.writeFileSync(process.env.RAMDUMP, Buffer.from(g.nes.cpu.mem.slice(0x400, 0x700)));
 console.log(JSON.stringify({frames: passes, start: g.state()}));

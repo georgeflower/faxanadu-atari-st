@@ -130,9 +130,54 @@ replay_step:
     st (%a0)
 7:
     .endif
+    .ifdef REPLAY_POKES
+    bsr.w replay_poke                       | (tests) what the ROM's side wrote into its RAM at this pass, after the record as there
+    .endif
     move.b (%sp)+, %d0
 9:  movem.l (%sp)+, %d1-%d2/%a0-%a3
     rts
+
+    .ifdef REPLAY_POKES
+| REPLAY_POKES (tools/refnes/botplay.mjs, policy "boss"): replay_pokes.bin holds 8 bytes a pass, what the ROM's side wrote into its RAM at the top of that
+| pass: a mask (1 the hero's x, y and facing, 2 the slot's x and y, 4 its hit points), the hero's x, y, facing (1: right), the slot, its x, y, hit points.
+| The pass is replay_count - 1. Every register is kept.
+replay_poke:
+    movem.l %d0-%d2/%a0-%a2, -(%sp)
+    lea game_start(%pc), %a2
+    adda.l #replay_pokes, %a2
+    moveq #0, %d1
+    move.w replay_count(%pc), %d1
+    subq.l #1, %d1
+    lsl.l #3, %d1
+    adda.l %d1, %a2
+    move.b (%a2), %d2
+    btst #0, %d2
+    beq.s 1f
+    moveq #0, %d0
+    move.b 1(%a2), %d0
+    lea hero_x(%pc), %a0
+    move.w %d0, (%a0)
+    move.b 2(%a2), %d0
+    lea hero_y(%pc), %a0
+    move.w %d0, (%a0)
+    move.b 3(%a2), %d0
+    lea hero_flip(%pc), %a0
+    move.w %d0, (%a0)
+1:  moveq #0, %d0
+    move.b 4(%a2), %d0
+    mulu #E_BYTES, %d0
+    lea enemies(%pc), %a0
+    adda.l %d0, %a0
+    btst #1, %d2
+    beq.s 2f
+    move.b 5(%a2), E_X(%a0)
+    move.b 6(%a2), E_Y(%a0)
+2:  btst #2, %d2
+    beq.s 3f
+    move.b 7(%a2), E_HP(%a0)
+3:  movem.l (%sp)+, %d0-%d2/%a0-%a2
+    rts
+    .endif
 
 replay_count:
     .word 0
@@ -147,4 +192,9 @@ replay_pads:
     .even
 replay_trace:
     .space REPLAY_RING*REPLAY_REC
+    .ifdef REPLAY_POKES
+replay_pokes:
+    .incbin "replay_pokes.bin"
+    .even
+    .endif
     .section .text.early,"ax"

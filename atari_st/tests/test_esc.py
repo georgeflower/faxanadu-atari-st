@@ -150,12 +150,14 @@ class EscMenuTests(unittest.TestCase):
         self.assertEqual(shot.at("sv_status"), -1)
         self.assertIsNone(ts.saved("shots_esc_protected"))
 
-    def test_esc_in_the_player_menu_closes_it_and_opens_the_esc_menu(self) -> None:
-        """Tab opens the player menu, which Esc closes (it always did); the Esc menu follows."""
-        run = self.scene(key(600, TAB) + [(620, IN_QUIT, 255)], [610, 660], "shots_esc_player")
-        player, menu = run.shots
+    def test_esc_in_the_player_menu_closes_it_and_the_esc_menu_does_not_follow(self) -> None:
+        """Tab opens the player menu, which Esc closes; since 3 Dec 2026 Esc is B in the menu (IN_ESCB, src/frame.s): the press is used up there and the Esc menu does
+        not follow (before, it did; tests/test_hints.py has the rest of Esc in the boxes)."""
+        run = self.scene(key(600, TAB) + key(620, ESC), [610, 660], "shots_esc_player")
+        player, after = run.shots
         self.assertNotEqual(self.box_of(player), self.menu_box(1))
-        self.assertEqual(self.box_of(menu), self.menu_box(1))
+        self.assertNotEqual(self.box_of(after), self.menu_box(1))
+        self.assertEqual(after.raw("input_state", 263)[262], 0, "no IN_QUIT")
 
     def test_esc_on_the_title_still_leaves(self) -> None:
         """The title keeps Esc as it was: the program ends (the Esc menu is for the running game)."""

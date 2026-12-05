@@ -234,13 +234,20 @@ box_leave:
     rts
 
 | A box of text in the middle of the window, until a button is pressed: a0 = the text (lines end with a line feed, up to 16 characters each).
+| Esc is B in it (IN_ESCB, src/frame.s), except on the title (save_title sets $FF: Esc leaves there).
 message_box:
     movem.l %d0-%d7/%a0-%a3, -(%sp)
-    bsr.w text_color
+    lea input_state+IN_ESCB(%pc), %a1
+    move.b (%a1), -(%sp)
+    bmi.s 1f
+    move.b #1, (%a1)
+1:  bsr.w text_color
     bsr.w shown_screen
     bsr.w draw_text_box
     bsr.w wait_key
     bsr.w box_leave
+    lea input_state+IN_ESCB(%pc), %a1
+    move.b (%sp)+, (%a1)
     movem.l (%sp)+, %d0-%d7/%a0-%a3
     rts
 

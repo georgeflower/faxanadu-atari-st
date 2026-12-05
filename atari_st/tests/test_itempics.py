@@ -33,7 +33,7 @@ class ItemPictureTests(unittest.TestCase):
         ip = self.itempics
         self.assertEqual((ip.COLOURS_AT, ip.PICTURES_AT, ip.MATTOCK_AT, ip.TILES_AT), (0, 112, 268, 300), "src/menu.s ITEMS_PICTURES, ITEMS_MATTOCK and ITEMS_TILES")
         self.assertEqual((len(self.parsed["colours"]), len(self.parsed["pictures"])), (28, 39))
-        self.assertEqual(len(self.data) - ip.TILES_AT, 16 * len(self.parsed["tiles"]))
+        self.assertEqual(len(self.data) - ip.TILES_AT, 16 * len(self.parsed["tiles"]) + ip.TIMERS_BYTES, "the tiles, then the timers' pictures (src/menu.s items_end-16)")
         self.assertEqual(len(self.data) % 2, 0)
 
     def test_every_picture_is_the_four_tiles_of_the_roms_list(self) -> None:

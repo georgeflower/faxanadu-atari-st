@@ -415,6 +415,10 @@ class BehindOnTheStTests(unittest.TestCase):
         camera = word("camera")
         opaque = behind.opaque_screen(rom, a, 4)
         expected = sc.expected_screen(rom, 0, 4, camera, state=dict(hp=hud[0], mp=hud[1], experience=int.from_bytes(hud[2:4], "big"), gold=int.from_bytes(hud[4:8], "big"), seconds=hud[8]))
+        inv = word.raw("inv", 38)                                            # the HUD's timers (the scene runs the Hour Glass to hold the Zozura)
+        hourglass = word("hourglass")
+        timers = tuple(-1 if v == 255 else v for v in (inv[31], inv[32])) + (-1 if hourglass >= 0x8000 else hourglass,)
+        sc.draw_timers(expected, rom, pal, plan, timers)
         self.assertEqual((word("hero_x"), word("hero_frame"), word("hero_flip")), (hero_x, frame, flip))
         pictures = self.hero_parts_at(rom, hero_x, word("hero_y"), shield, weapon, frame, flip, palettes)
         if enemy_x is not None:
@@ -433,6 +437,7 @@ class BehindOnTheStTests(unittest.TestCase):
         self.assertEqual(bad[:6], [], f"hero {hero_x}, enemy {enemy_x}: {len(bad)} pixels differ (the halves behind: {want_halves})")
         # (and the test is not vacuous: without the rule the pictures differ)
         plain = sc.expected_screen(rom, 0, 4, camera, state=dict(hp=hud[0], mp=hud[1], experience=int.from_bytes(hud[2:4], "big"), gold=int.from_bytes(hud[4:8], "big"), seconds=hud[8]))
+        sc.draw_timers(plain, rom, pal, plan, timers)
         for x, y, layer in pictures:
             for (px, line), c in layer.items():
                 yy = line + sc.SPRITE_DY - camera

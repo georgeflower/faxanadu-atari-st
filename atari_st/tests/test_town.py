@@ -386,6 +386,9 @@ class TownTests(unittest.TestCase):
                 continue
             seen.append((state, ctr))
             expected = make_expected()
+            import st_convert as sc
+            inv, hg = word.raw("inv", 38), word("hourglass")                      # the HUD's timers (a scene may run the Hour Glass)
+            sc.draw_timers(expected, self.rom, palette_set, sc.plan_for_set(self.rom, palette_set), tuple(-1 if v == 255 else v for v in (inv[31], inv[32])) + (-1 if hg >= 0x8000 else hg,))
             self.draw_people(expected, npc, state, ctr, palette_set, word("camera"))
             bad = sum(1 for y in range(200) for x in range(320) if got[y][x] != expected[y][x])
             best = bad if best is None else min(best, bad)

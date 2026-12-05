@@ -167,7 +167,7 @@ hud_draw:
 6:  addq.w #1, %d1
     cmpi.w #HUD_END, %d1
     blt.w 4b
-    rts
+    bra.w hud_timers                        | and the timers under "T:" (.text.early)
 
 | d0 = a bar's value; returns it cut to 80.
 hud_bar_value:
@@ -278,6 +278,124 @@ hud_three:
     move.b %d0, (%a1)+
     rts
 
+| The timers (a deliberate difference: the NES shows only the wing boots' seconds, "T:"): while the Glove, the Ointment or the Hour Glass is in force its
+| picture (2x2 tiles, the HUD's colours) and its seconds (two digits) stand under "T:" in the left margin, one line of 16 pixels each (TIMER_LINE0 + 16 * timer,
+| st_convert.TIMER_PLACES); when it is not, the place is black. hud_draw ends here (a4 = the screen, a2 = what it shows; bytes 32 to 34 of that list are the
+| seconds each timer shows, $FE none, $FF not known after a reset). Only a change is drawn: the digits, the picture too when it was not there, the 16 lines
+| cleared when it goes (or after a reset, only when this screen has had a picture since it was last cleared). Clobbers d0-d5, a0, a1, a3, a5.
+    .equ TIMER_LINE0, 131
+hud_timers:
+    moveq #0, %d5                           | the timer: 0 the Glove, 1 the Ointment, 2 the Hour Glass
+1:  lea inv+INV_GLOVE(%pc), %a0
+    move.b (%a0,%d5.w), %d0                 | (INV_OINTMENT is the next byte)
+    cmpi.w #2, %d5
+    bne.s 2f
+    move.b hourglass+1(%pc), %d0            | (a word: -1, or 15 to 0)
+2:  tst.b %d0
+    bpl.s 3f
+    moveq #-2, %d0                          | not in force
+3:  move.b 32(%a2,%d5.w), %d1               | what the screen shows
+    cmp.b %d1, %d0
+    beq.w 8f
+    move.b %d0, 32(%a2,%d5.w)
+    lea timer_drawn(%pc), %a5               | this screen's byte of pictures drawn (bit = timer)
+    lea hud_shown(%pc), %a0
+    cmpa.l %a0, %a2
+    beq.s 4f
+    addq.l #1, %a5
+4:  move.w %d5, %d2
+    mulu #16*HUD_STRIDE, %d2
+    lea TIMER_LINE0*HUD_STRIDE(%a4), %a3
+    adda.w %d2, %a3
+    cmpi.b #-2, %d0
+    bne.s 5f
+    cmpi.b #-1, %d1                         | gone: clear the 16 lines (after a reset only when a picture was drawn here)
+    bne.s 41f
+    btst %d5, (%a5)
+    beq.w 8f
+41: bclr %d5, (%a5)
+    moveq #15, %d2
+42: clr.l (%a3)+
+    clr.l (%a3)+
+    clr.l (%a3)+
+    clr.l (%a3)+
+    lea HUD_STRIDE-16(%a3), %a3
+    dbra %d2, 42b
+    bra.w 8f
+5:  cmpi.b #100, %d1                        | a number shown: the picture is there
+    bcs.s 6f
+    bset %d5, (%a5)
+    move.w %d5, %d2
+    add.w %d2, %d2
+    lea timer_pal(%pc), %a0
+    move.w cur_pal(%pc), %d1
+    cmp.w (%a0,%d2.w), %d1
+    beq.s 51f
+    move.w %d1, (%a0,%d2.w)                 | made in this palette set's colours once
+    movem.l %d0/%a1, -(%sp)
+    move.w %d5, %d0
+    bsr.w timer_tiles_at
+    pea 52f(%pc)                            | timer_picture (src/menu.s) is out of a branch's reach
+    lea game_start(%pc), %a0
+    adda.l #timer_picture, %a0
+    jmp (%a0)
+52: movem.l (%sp)+, %d0/%a1
+51: bsr.w timer_tiles_at
+    movem.l %d0/%a3, -(%sp)
+    bsr.s timer_tile                        | top left
+    lea 1-8*HUD_STRIDE(%a3), %a3
+    bsr.s timer_tile                        | top right
+    movem.l (%sp), %d0/%a3
+    lea 8*HUD_STRIDE(%a3), %a3
+    bsr.s timer_tile                        | bottom left
+    lea 1-8*HUD_STRIDE(%a3), %a3
+    bsr.s timer_tile                        | bottom right
+    movem.l (%sp)+, %d0/%a3
+6:  andi.l #0xFF, %d0                       | the two digits, x 16 to 31, four lines down
+    divu #10, %d0
+    movea.l pkg_ptr+PKG_HUD_TILES(%pc), %a0
+    lea 4*HUD_STRIDE+8(%a3), %a3
+    move.w %d0, %d1
+    bsr.s timer_digit
+    lea 1-8*HUD_STRIDE(%a3), %a3
+    swap %d0
+    move.w %d0, %d1
+    bsr.s timer_digit
+8:  addq.w #1, %d5
+    cmpi.w #3, %d5
+    bne.w 1b
+    rts
+
+| d1.w = a digit, a0 = the HUD's tiles, a3 = its place: the tile $30 + d1 there. Clobbers d1, d3, a1; a3 ends 8 lines down.
+timer_digit:
+    addi.w #0x30, %d1
+    lsl.w #5, %d1
+    lea (%a0,%d1.w), %a1
+| a1 = a tile (32 bytes), a3 = its place in the screen: the tile there. Clobbers d3; a1 and a3 move on (a3 by 8 lines).
+timer_tile:
+    moveq #7, %d3
+1:  move.b (%a1)+, (%a3)
+    move.b (%a1)+, 2(%a3)
+    move.b (%a1)+, 4(%a3)
+    move.b (%a1)+, 6(%a3)
+    lea HUD_STRIDE(%a3), %a3
+    dbra %d3, 1b
+    rts
+
+| d5.w = a timer: a1 = its picture's four tiles in the buffers (behind the right margin's copy, viewer.s TIMER_TILE_BYTES).
+timer_tiles_at:
+    movea.l margin_ptr(%pc), %a1
+    lea MARGIN_BYTES(%a1), %a1
+    move.w %d5, %d3
+    lsl.w #7, %d3
+    adda.w %d3, %a1
+    rts
+
+timer_pal:                                  | the palette set each timer's picture was made in ($8000: not made yet)
+    .word 0x8000, 0x8000, 0x8000
+timer_drawn:                                | per screen (hud_shown, hud_shown_b), a bit per timer: its picture was drawn and is not cleared yet
+    .byte 0, 0
+
     .section .data
 hud_dirty:                                  | set (non-zero) when hud_state changed: the loop calls hud_update_all
     .byte 0
@@ -286,10 +404,14 @@ hud_state:                                  | power, magic, experience, gold, se
     .space 10
 hud_buffer:
     .space 128
-hud_shown:
-    .space 128
+hud_shown:                                  | (bytes 32 to 34: what hud_timers shows of the three timers, $FE none; the resets to $FF mean "not known")
+    .space 32
+    .byte 0xFE, 0xFE, 0xFE
+    .space 93
 hud_shown_b:
-    .space 128
+    .space 32
+    .byte 0xFE, 0xFE, 0xFE
+    .space 93
 hud_shown_bg:
     .space 128
     .text

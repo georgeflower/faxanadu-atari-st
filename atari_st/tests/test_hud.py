@@ -60,8 +60,44 @@ class LayoutTests(unittest.TestCase):
 
     def test_the_trainer_words_do_not_touch_the_hud(self) -> None:
         hud_lines = {row * 8 + y for col, row in sc.HUD_PLACES.values() if col < 4 for y in range(8)}
+        hud_lines |= {line + y for _, line in sc.TIMER_PLACES.values() for y in range(8)}
         trainer = {line + y for line in sc.TRAINER_LINES for y in range(8)}
         self.assertFalse(hud_lines & trainer)
+        self.assertLessEqual(max(trainer), 199)
+
+    def test_the_timers_stand_in_the_left_margin_under_t_and_nothing_overlaps(self) -> None:
+        """Three timers (Glove, Ointment, Hour Glass), each a 16x16 picture at x 0 and two digits at x 16 and 24 halfway down it, between the "T:" line
+        (120-127) and the trainer's words; no pixel of one tile is another's, of the HUD's or of the trainer's."""
+        self.assertEqual(len(sc.TIMER_PLACES), 18)
+        pixels: dict[tuple[int, int], object] = {}
+        for key, (col, row) in sc.HUD_PLACES.items():
+            for y in range(8):
+                for x in range(8):
+                    pixels[(col * 8 + x, row * 8 + y)] = key
+        for line in sc.TRAINER_LINES:
+            for y in range(8):
+                for x in range(32):
+                    self.assertNotIn((x, line + y), pixels)
+                    pixels[(x, line + y)] = "trainer"
+        t_line = sc.HUD_PLACES[(2, 22)][1] * 8
+        for key, (x, line) in sc.TIMER_PLACES.items():
+            self.assertTrue(0 <= x <= 24 and x % 8 == 0, key)
+            self.assertTrue(t_line + 8 <= line and line + 8 <= min(sc.TRAINER_LINES), key)
+            for y in range(8):
+                for dx in range(8):
+                    self.assertNotIn((x + dx, line + y), pixels, key)
+                    pixels[(x + dx, line + y)] = key
+        for k, line in enumerate(sc.TIMER_LINES):
+            self.assertEqual([sc.TIMER_PLACES[(k, j)] for j in range(6)], [(0, line), (8, line), (0, line + 8), (8, line + 8), (16, line + 4), (24, line + 4)])
+
+    def test_the_timers_fit_two_digits(self) -> None:
+        """The longest timers: the Glove 20 seconds, the Ointment 30, the Hour Glass 15 (Player_PickUpGlove, _PickUpOintment, Player_UseHourGlass)."""
+        items = (ROOT / "src" / "items.s").read_text(encoding="utf-8")
+        self.assertIn("move.b #20, INV_GLOVE(%a2)", items)
+        self.assertIn("move.b #30, INV_OINTMENT(%a2)", items)
+        self.assertIn("move.w #15, (%a0)", items)
+        self.assertIn(".equ TIMER_LINE0, 131", (ROOT / "src" / "hud.s").read_text(encoding="utf-8"))
+        self.assertEqual(sc.TIMER_LINES, (131, 147, 163))
 
     def test_a_turned_bar_tile_is_the_tile_turned_a_quarter_left(self) -> None:
         img = bytearray(32)
@@ -93,6 +129,31 @@ class LayoutTests(unittest.TestCase):
 
 
 @unittest.skipUnless(ROM.is_file(), "needs the ROM")
+class TimerPictureTests(unittest.TestCase):
+    def test_the_pictures_are_the_glove_the_ointment_and_the_hour_glass(self) -> None:
+        """items.bin ends with the four tile numbers of each picture: the Glove's and the Ointment's are the sprites of the things on the floor (entities $5F, $60),
+        centred in 16x16 (the Glove is 8 pixels wide; the Ointment's right half is its left half mirrored), the Hour Glass's is the item's picture of the menus."""
+        import faxanadu_rom as fr
+        import faxanadu_sprites as fs
+        import itempics
+
+        rom = fr.Rom(ROM)
+        parsed = itempics.parse(itempics.item_file(rom))
+        self.assertEqual(parsed["timers"][2], parsed["pictures"][itempics.FIRST[4] + 13])
+        self.assertEqual(len(parsed["tiles"]) - 8, parsed["timers"][0][0])
+
+        def picture(k):
+            tl, tr, bl, br = (fs.tile_pixels(parsed["tiles"][n]) for n in parsed["timers"][k])
+            return [a + b for a, b in zip(tl, tr)] + [a + b for a, b in zip(bl, br)]
+
+        glove, ointment = picture(0), picture(1)
+        self.assertTrue(all(row[:4] == [0] * 4 and row[12:] == [0] * 4 for row in glove), "the Glove in the middle")
+        tiles = __import__("enemy_data").kind_tiles(rom, 0x5F)
+        self.assertEqual([row[4:12] for row in glove], fs.tile_pixels(tiles[0]) + fs.tile_pixels(tiles[1]))
+        self.assertEqual([row[8:] for row in ointment], [row[:8][::-1] for row in ointment], "mirrored")
+
+
+@unittest.skipUnless(ROM.is_file(), "needs the ROM")
 class PictureTests(unittest.TestCase):
     def test_the_expected_screen_has_the_whole_playfield_and_the_hud_only_in_the_margins(self) -> None:
         import faxanadu_rom as fr
@@ -120,3 +181,65 @@ class PictureTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+sys.path.insert(0, str(ROOT / "tests"))
+
+
+def _flow():
+    import test_flow as tf
+
+    return tf
+
+
+def timer_box(rows) -> list[list[int]]:
+    """The left margin between "T:" and the trainer's words (x 0 to 31, lines 128 to 181)."""
+    return [row[:32] for row in rows[128:182]]
+
+
+class TimerHatariTests(unittest.TestCase):
+    """The timers in Hatari (`make viewer`, Eolis screen 1): the Glove, the Ointment and the Hour Glass put in force through the debugger, the picture against
+    st_convert.draw_timers, the seconds counting down with items_tick (every 64th frame), and the place black again when a timer runs out."""
+
+    @classmethod
+    def setUpClass(cls) -> None:
+        tf = _flow()
+        if not tf.NEEDS:
+            raise unittest.SkipTest("needs the ROM, cc65, hatari, the m68k binutils and a TOS image")
+
+    def expected(self, shot, timers) -> list[list[int]]:
+        import faxanadu_rom as fr
+
+        rom = fr.Rom(ROM)
+        pal = shot.at("cur_pal")
+        out = [[0] * 320 for _ in range(200)]
+        sc.draw_timers(out, rom, pal, sc.plan_for_set(rom, pal), timers)
+        return timer_box(out)
+
+    def test_the_timers_show_count_down_and_go(self) -> None:
+        tf = _flow()
+        glove, ointment = "b:inv+31", "b:inv+32"
+        pokes = [(300, glove, 20), (300, ointment, 30), (300, "w:hourglass", 15), (300, "b:hud_dirty", 1),
+                 (600, glove, 1),                                                              # the Glove runs out within two seconds
+                 (780, "key", 0x38 << 8 | 1), (784, "key", 0x38 << 8)]   # Alternate (B): its message goes
+        run = tf.Run(["AREA=0", "SCREEN=1", "HUD=80,80,0,0,0"], pokes, [290, 310, 310 + 64, 310 + 128, 900, 932], "shots_hud_timers")
+        before, first, second, third = run.shots[:4]
+        self.assertNotEqual(run.shots[4].at("item_ticks"), run.shots[5].at("item_ticks"), "the message has gone and the game goes on")
+        gone = next(s for s in run.shots[4:] if 3 <= s.at("item_ticks") % 64 <= 60)   # (not one just after a second: the HUD is drawn in the pass after)
+        self.assertEqual(timer_box(before.rows), self.expected(before, None), "nothing before")
+        self.assertTrue(all(not any(row) for row in timer_box(before.rows)))
+        seen = []
+        for shot in (first, second, third):
+            inv = shot.raw("inv", 38)
+            timers = (inv[31], inv[32], shot.at("hourglass"))
+            seen.append(timers)
+            self.assertTrue(all(0 <= t <= 30 for t in timers), timers)
+            self.assertEqual(timer_box(shot.rows), self.expected(shot, timers), timers)
+        self.assertEqual([t[0] for t in seen], [seen[0][0] - k for k in range(3)], "a second every 64 frames")
+        self.assertEqual([t[2] for t in seen], [seen[0][2] - k for k in range(3)])
+        inv = gone.raw("inv", 38)
+        self.assertEqual(inv[31], 255, "the Glove has run out")
+        timers = (-1, inv[32], gone.at("hourglass"))
+        self.assertTrue(timers[1] >= 0 and timers[2] >= 0, timers)
+        self.assertEqual(timer_box(gone.rows), self.expected(gone, timers), "its place is black, the others go on")
+        self.assertFalse(any(any(row[:32]) for row in gone.rows[131:147]))

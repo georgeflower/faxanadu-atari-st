@@ -60,6 +60,23 @@ def _records(rom: fr.Rom, first: bytes, count: int) -> list[str]:
     return [rom.data[at + 16 * i + 1:at + 16 * i + 16].decode("ascii").strip() for i in range(count)]
 
 
+# Glyphs the port adds to the ROM's font, in its slots that are blank and that no text of the ROM uses: '>' the menus' arrow (the ROM's cursor is a
+# sprite), '+' and '=' for the key hints (the yes-or-no questions, the Mattock: src/town.s, src/help.s). The ROM's ':' is blank too, but its status labels
+# ("RANK:") have it, so it stays as the ROM has it.
+ST_GLYPHS = {">": bytes([0x00, 0x10, 0x18, 0xFC, 0xFC, 0x18, 0x10, 0x00]),
+             "+": bytes([0x00, 0x08, 0x08, 0x3E, 0x08, 0x08, 0x00, 0x00]),
+             "=": bytes([0x00, 0x00, 0x7E, 0x00, 0x7E, 0x00, 0x00, 0x00])}
+
+
+def st_font(rom: fr.Rom) -> bytes:
+    """The font as the program has it (text.bin): the ROM's with ST_GLYPHS."""
+    data = bytearray(font(rom))
+    for ch, glyph in ST_GLYPHS.items():
+        assert not any(data[8 * (ord(ch) - 32):8 * (ord(ch) - 32) + 8]), f"the ROM's font has a glyph for {ch!r}"
+        data[8 * (ord(ch) - 32):8 * (ord(ch) - 32) + 8] = glyph
+    return bytes(data)
+
+
 def menu_strings(rom: fr.Rom) -> dict[str, list[str]]:
     """The player menu's texts: the six entries of the top menu, the names of every weapon, armour, shield, spell and item in one list (`ITEM_NAMES_*`: the
     weapons from 0, the armours from 4, the shields from 8, the spells from 12, the items from 17), and the five 'NO ...' lines."""

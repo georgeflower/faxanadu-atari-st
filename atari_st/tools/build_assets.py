@@ -234,8 +234,9 @@ def main() -> int:
         texts[name] = ft.message(rom, message)
     for message in sorted(set(em.Engine.ITEM_MESSAGES.values())):         # what the game says when an item is picked up (the ROM's messages)
         texts[f"MSG_{message:02X}"] = ft.message(rom, message)
-    text_blob, text_equ = bytearray(ft.font(rom)), []
-    text_blob[8 * (ord('>') - 32):8 * (ord('>') - 32) + 8] = bytes([0x00, 0x10, 0x18, 0xFC, 0xFC, 0x18, 0x10, 0x00])      # the ROM's font has no arrow (its menu cursor is a sprite): '>' is one
+    texts["TOP_6"] = "HELP"                                    # the port's own entry of the player menu (src/menu.s, src/help.s)
+    assert not any(c in text for text in texts.values() for c in "+="), "a text of the ROM uses a glyph the port adds"
+    text_blob, text_equ = bytearray(ft.st_font(rom)), []          # the ROM's font with the port's '>', '+' and '=' (faxanadu_text.ST_GLYPHS)
     for name, text in texts.items():
         text_equ.append(f"    .equ TEXT_{name}, {len(text_blob)}\n")
         text_blob += text.encode("ascii") + b"\0"

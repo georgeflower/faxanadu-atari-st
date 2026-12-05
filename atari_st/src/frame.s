@@ -6,7 +6,8 @@
 |
 | frame_init (supervisor mode) takes over the VBL and the keyboard interrupt; frame_exit gives both back to TOS.
 | Every frame: wait_vbl, then input_poll. `pad` then holds the NES pad (A=$80 B=$40 Select=$20 Start=$10 Up=$08 Down=$04
-| Left=$02 Right=$01), `pad_new` the buttons that went down since the last poll, `quit` is set by Esc.
+| Left=$02 Right=$01), `pad_new` the buttons that went down since the last poll, `quit` is set by Esc (not while IN_ESCB is 1: a box of the
+| game, where Esc is B: back, no, close).
 |
 | Buttons: stick left, right, up and down are the pad's; the stick's fire button is B (the sword; there is only one
 | button on an Atari stick). Keyboard: arrow keys as the pad, Space = A (jump), Alternate = B, Return = Start, Tab = Select.
@@ -46,6 +47,7 @@
     .equ IN_PAD, 260
     .equ IN_PAD_NEW, 261
     .equ IN_QUIT, 262
+    .equ IN_ESCB, 263                       | 1 while a box or a menu of the game is up: Esc is B there (back, no, close) and sets no IN_QUIT; $FF: the title's boxes keep Esc
     .equ IN_KEYS, 264                       | 128 bytes, non-zero while a key is down
     .ifdef JOYPAD
     .equ IN_MODE, 392                       | the mode of the last poll: 0 menu, 1 game (a change of mode makes no button new)
@@ -278,6 +280,8 @@ ip_go:
     st (%a2,%d3.w)                          | key down
     cmpi.b #SCAN_ESC, %d0
     bne.w 1b
+    tst.b IN_ESCB(%a1)                      | in a box Esc is B (below): the press is used up there, the main loop does not see it
+    bgt.w 1b
     st IN_QUIT(%a1)
     bra.w 1b
 8:  clr.b (%a2,%d3.w)                       | key up
@@ -316,7 +320,12 @@ ip_go:
     beq.s 15b
     or.b %d1, %d0
     bra.s 15b
-18:
+18: tst.b IN_ESCB(%a1)                      | a box: Esc held is B held, as Alternate
+    ble.s 30f
+    tst.b SCAN_ESC(%a2)
+    beq.s 30f
+    ori.b #NES_B, %d0
+30:
     .ifdef JOYPAD
     move.b IN_REQ(%a1), %d3                 | the mode of this poll
     tst.b 0x39(%a2)                         | Space (it is not in key_map: it means something else in each mode)

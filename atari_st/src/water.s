@@ -15,6 +15,35 @@ mascon_push:  .word 0                       | BlockPushCounter                  
 77: suba.l #77b, %a6
     .endm
 
+| enemies_load's flags for the slot a3 of the kind a0: 0, but an item whose script starts in one of the behaviours 43 to 56 (what a boss leaves, the
+| random items: they hide while their boss or an enemy is on the screen) is hidden until its first update says otherwise. The ROM draws a sprite only in
+| its update; the pass that scrolls draws the new screen's slots before they have one, and what Ripasheiku leaves on Trunk screen 21 was drawn there once
+| beside him (the author's report on Fax095). Here behind blit.s: it takes no reach of .text or .text.early. Keeps every register.
+en_load_flags:
+    movem.l %d0/%a1/%a6, -(%sp)
+    clr.b E_FLAGS(%a3)
+    cmpi.b #5, K_CAT+1(%a0)
+    bne.s 9f
+    WATER_BASE
+    movea.l pkg_ptr+PKG_ENEMY_SCRIPTS(%a6), %a1
+    adda.w K_SCRIPT(%a0), %a1
+    tst.b (%a1)+                            | SWITCH_BEHAVIOR n
+    bne.s 9f
+    move.b (%a1), %d0
+    subi.b #43, %d0
+    cmpi.b #56-43, %d0
+    bhi.s 9f
+    bset #4, E_FLAGS(%a3)
+9:  movem.l (%sp)+, %d0/%a1/%a6
+    rts
+
+| Sprites_Remove for an item (items.s item_gone): the slot is empty, and the hidden flag that en_load_flags set before its first update is cleared again
+| (the ROM's slot keeps the flags it was loaded with, 0).
+item_remove:
+    bclr #4, E_FLAGS(%a3)
+    move.b #0xFF, E_ENT(%a3)
+    bra.w en_behaviour_end
+
 | a3 = the slot, d0 = the behaviour (57 to 60). The ROM's Sprite_SetVisible sets the flag bit 4, which here means hidden: the fountain shows only when all three springs flow
 | (Quests & 7); a spring is dry (step 0, hidden, nothing drawn) until its quest bit is set, then rises (step 1: the count d3 goes up each update, d2 every 4th, pictures
 | 0 to 3) and flows (step 2) from d2 = 4. It rises again each time the screen is entered.
