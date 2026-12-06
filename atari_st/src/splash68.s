@@ -148,6 +148,12 @@ splash_load:
     movem.l %d1-%d7/%a0-%a3, -(%sp)
     move.l %d0, %d4                         | the size
     movea.l %a0, %a3                        | the name
+    .ifdef MEM1M
+    lea game_start(%pc), %a0
+    adda.l #store_splash, %a0
+    jsr (%a0)                               | (src/machine.s) from memory, no disk: unpacked, d3 = 0
+    bne.w 10f
+    .endif
     bsr.w loading_show
     move.w %sr, -(%sp)
     ori.w #0x0700, %sr                      | no VBL of ours between the silence and TOS's vector (load_package)

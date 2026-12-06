@@ -39,6 +39,11 @@
     .equ SPLASH, 1
     .endif
     .endif
+    .ifdef STE                              | STE=1 (make MACHINE=ste): the STE with 1 MB and the blitter; it has all of MEM1M (src/machine.s, AGENTS.md 5l)
+    .ifndef MEM1M
+    .equ MEM1M, 1
+    .endif
+    .endif
     .equ END_FREEZE, 1                      | flow.s end_state: the final boss is dead (120 frozen frames), the hero walks to the King, the script's FINISH_GAME was run
     .equ END_WALK, 2
     .equ END_FINISH, 3
@@ -49,6 +54,11 @@
     .endif
 
     .equ PALETTE, 0xFF8240
+    .ifdef STE                              | STE=1 (`make MACHINE=ste`): the STE's colours, four bits a channel (AGENTS.md 5d')
+    .equ WHITE, 0xFFF                       | white, and the bits of a palette register that hold a colour
+    .else
+    .equ WHITE, 0x777
+    .endif
     .equ STRIDE, 160
     .equ WIN_TOP, 0                         | the screen line of the window's first line (the HUD is in the side margins, hud.s)
     .equ WINDOW_LINES, 200                  | the window: 200 of the playfield's 208 lines, from line `camera`
@@ -131,9 +141,18 @@ start:
     movea.l 4(%sp), %a3
     lea game_start(%pc), %sp                | the stack is the last thing in the image, out of the way of the displacements (link.ld)
     adda.l #stack_end, %sp
+    .ifdef MEM1M
+    lea game_start(%pc), %a0
+    adda.l #mach_check, %a0
+    jsr (%a0)                               | (src/machine.s) the machine and the memory the build needs, else a message and the end
+    .endif
 
     move.l #image_size, %d0
+    .ifdef MEM1M
+    addi.l #0x100+BUFFER_BYTES+PACKAGE_SPAN+NPC_RAM_BYTES+STORE_BYTES, %d0 | and the store (src/machine.s)
+    .else
     addi.l #0x100+BUFFER_BYTES+PACKAGE_SPAN+NPC_RAM_BYTES, %d0 | the image, the basepage and room behind the image for the screens and the package in use with its flag tables (the packed file is read to the end of that room); TOWN.DAT lies in TOS's own screen (town_buf)
+    .endif
     move.l 4(%a3), %d1                      | p_hitpa: the end of the memory the program was given
     sub.l %a3, %d1
     cmp.l %d0, %d1
@@ -232,6 +251,11 @@ start:
     moveq #15, %d1
 1:  move.w (%a2)+, (%a1)+
     dbra %d1, 1b
+    .ifdef MEM1M
+    lea game_start(%pc), %a0
+    adda.l #store_load, %a0
+    jsr (%a0)                               | (src/machine.s) every data file into memory, the word LOADING on the screen meanwhile
+    .endif
     moveq #PACKAGE_AREA, %d0                | the first package is read from the disk like the others (its LOADING word is drawn on the program's own screen; TOWN.DAT then takes TOS's, out of sight)
     moveq #PACKAGE_PALETTE, %d1
     bsr.w load_package
@@ -1032,6 +1056,13 @@ death_step:
 
 | The screen's colours a quarter darker each step: d1 = the step (1 to 4; 4 is black).
 death_fade:
+    .ifdef STE
+    movem.l %d1/%a0, -(%sp)
+    movea.l pkg_ptr+PKG_PALETTE(%pc), %a0
+    bsr.w ste_fade                          | (four bits a channel: src/ste.s)
+    movem.l (%sp)+, %d1/%a0
+    rts
+    .else
     movem.l %d0-%d4/%a0-%a1, -(%sp)
     movea.l pkg_ptr+PKG_PALETTE(%pc), %a0
     movea.l #PALETTE, %a1
@@ -1060,6 +1091,7 @@ death_fade:
     dbra %d3, 1b
     movem.l (%sp)+, %d0-%d4/%a0-%a1
     rts
+    .endif
 
 | The start again (Player_SetInitialExpAndGold, Game_InitStateForSpawn, Player_Spawn): the gold and experience his rank starts with, full power
 | and magic, the start screen of the start package, the start position, the song. (The ROM puts him in the temple of the last town he was in.)
@@ -3202,6 +3234,10 @@ load_package:
     swap %d0
     addi.b #'0', %d0
     move.b %d0, 4(%a0)
+    .ifdef MEM1M
+    bsr.w store_package                     | (src/machine.s) from memory, no disk: the package is in use and its song comes below
+    bne.w 11f
+    .endif
     bsr.w loading_show
     move.w %sr, -(%sp)
     ori.w #0x0700, %sr                      | no VBL of ours between the silence and TOS's vector: it would sound the song again through the load
@@ -3247,6 +3283,7 @@ load_package:
     ori.w #0x0700, %sr
     move.l saved_vbl(%pc), VBL_VECTOR
     move.w (%sp)+, %sr
+11:
     .ifndef MUSIC
     move.l old_vbl(%pc), %d2
     beq.s 10f                               | the frame loop is not running yet: it plays the song itself
@@ -3271,7 +3308,7 @@ loading_show:
     moveq #14, %d0
 1:  clr.w (%a0)+
     dbra %d0, 1b
-    move.w #0x777, (%a0)
+    move.w #WHITE, (%a0)
     move.l old_vbl(%pc), %d0
     bne.s 3f
     movea.l %a3, %a0                        | before the frame loop the word goes on the program's own screen, not TOS's: TOWN.DAT is read into TOS's screen memory next (it
@@ -3743,6 +3780,15 @@ copy_two:
     .include "hero.s"
     .include "blit.s"                       | (its code is in .text.late)
     .include "water.s"                      | (the springs, the fountain and the way to Mascon; also in .text.late, behind blit.s)
+    .ifdef MEM1M
+    .include "machine.s"                    | (the 1 MB and STE builds: the start-up's checks and the data in memory; also in .text.late)
+    .endif
+    .ifdef STE
+    .include "ste.s"                        | (the STE's fade: .text.late, behind machine.s)
+    .endif
+    .ifdef STE
+    .include "stepad.s"                     | (the STE build: the Jaguar pads; also in .text.late, last)
+    .endif
     .ifdef SPLASH
     .include "splash68.s"                   | (its code is in .text.early, in front of the variables: see link.ld)
     .endif

@@ -429,7 +429,7 @@ flow_fade_out:
     moveq #0, %d2
 1:  or.w (%a0)+, %d2
     dbra %d0, 1b
-    andi.w #0x777, %d2                      | (the unused bits of a palette register read as anything)
+    andi.w #WHITE, %d2                      | (the unused bits of a palette register read as anything; WHITE: $777, $FFF on the STE)
     beq.s 9f
     moveq #1, %d1
 2:  moveq #4, %d0

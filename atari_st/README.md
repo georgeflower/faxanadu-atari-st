@@ -42,6 +42,7 @@ Python is `python3`, or `python` where only that exists; `make PYTHON=...` picks
 
     cd atari_st
     make            # build/Fax###.st, the game's 720 KB disk image for a Gotek (the same as make disk)
+    make MACHINE=st1m  # build/Fax###M.st, the same for an ST with 1 MB; MACHINE=ste for an STE (below)
     make all        # build/FAXANADU.PRG, the start-up check
     make check      # unit tests
 
@@ -62,5 +63,12 @@ Give `NTSC=1` to every `make` you run: without it `make` builds the PAL version 
     python3 tools/hatari_shot.py --tos etos512us.img
 
 That writes `build/screen.png` from the running program.
+
+### 1 MB ST and STE
+
+    make MACHINE=st1m   # build/Fax###M.st, for an ST with 1 MB (or more)
+    make MACHINE=ste    # build/Fax###E.st, for an STE with 1 MB and the blitter
+
+Both read every data file into memory at start-up (one longer LOADING), so doors, areas and the ending never touch the floppy and the music goes on through a door; saving still writes `DATA\SAVE.SAV`. Each checks at start-up that it has the machine it needs and says so if not (the STE disk also wants an STE or later with a blitter). The STE disk also has the STE's colours (each NES colour the nearest of the STE's 4096) and takes Jaguar pads in the enhanced joystick ports; the blitter and the hardware scroll come next (`PLAN.md`, H). `NTSC=1` works with both (`Fax###MN.st`, `Fax###EN.st`). Plain `make` is the 520 STFM's disk as before. In Hatari: `--machine st --memsize 1024` and `--machine ste --memsize 1024` (`tools/hatari_shot.py --machine st1m` or `ste`).
 
 The disassembly in the rest of the repository is chipx86's, and builds with `make` in the root (needs `cc65`).

@@ -179,7 +179,9 @@ def main() -> int:
     parser.add_argument("--out", type=Path, default=Path(__file__).resolve().parents[1] / "build" / "generated")
     parser.add_argument("--region", choices=("eu", "us"), default="eu",
                         help="the ROM the build is for: eu, Faxanadu (Europe), the default; us, Faxanadu (USA), for `make NTSC=1`")
+    parser.add_argument("--ste", action="store_true", help="the STE build's colours: four bits a channel, the STE's nibble order (st_convert.set_ste; Makefile STE_ASSETS=--ste)")
     args = parser.parse_args()
+    sc.set_ste(args.ste)
     name = {"eu": "Faxanadu (Europe)", "us": "Faxanadu (USA)"}[args.region]
     if not args.rom.is_file():
         raise SystemExit(f"{args.rom} is missing: put your {name} ROM there (it is never committed)")

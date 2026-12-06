@@ -1,10 +1,14 @@
 | HELP, the player menu's seventh entry (the author, 3 Dec 2026; not in the ROM): the disk's controls on three pages in a box over the menu, in the
-| message font (16 characters a line, 14 lines). Fire or Space (A) and Down turn to the next page (the last closes), Up to the one before; Alternate,
+| message font (16 characters a line, 14 lines); the STE build has a fourth page, the Jaguar pad (STE). Fire or Space (A) and Down turn to the next page (the last closes), Up to the one before; Alternate,
 | Esc and Tab (B, src/menu.s menu_input) close the whole menu, as in the PLAYER box. The texts are the disk's keys (JOYPAD) in every build.
 | Code and texts are in .herodata, behind .rodata (AGENTS.md 5i): in menu.s they pushed hero.s out of its reach to the variables, in .text.late death_step's
 | message in .rodata out of its reach (the JOYPAD and NPCS test build). From there the code reaches menu.s and text.s backwards (the linker checks it).
 
+    .ifdef STE
+    .equ HELP_PAGES, 4
+    .else
     .equ HELP_PAGES, 3
+    .endif
     .section .herodata
     .even
 | a3 = the screen on show (player_menu's).
@@ -47,8 +51,15 @@ menu_help:
 
 help_pages:                                 | offsets from help_pages
     .word help_page_0-help_pages, help_page_1-help_pages, help_page_2-help_pages
+    .ifdef STE
+    .word help_page_3-help_pages
+    .endif
 help_page_0:
+    .ifdef STE
+    .ascii "CONTROLS     1-4\n"
+    .else
     .ascii "CONTROLS     1-3\n"
+    .endif
     .ascii "STICK  WALK AND\n"
     .ascii "       CLIMB\n"
     .ascii "UP     JUMP,DOOR\n"
@@ -63,7 +74,11 @@ help_page_0:
     .ascii "ESC    SAVE,QUIT\n"
     .ascii "FIRE=ON  ALT=END\0"
 help_page_1:
+    .ifdef STE
+    .ascii "ITEMS        2-4\n"
+    .else
     .ascii "ITEMS        2-3\n"
+    .endif
     .ascii "TAB, THEN ITEM,\n"
     .ascii "  PICKS THE ITEM\n"
     .ascii "  TO HOLD.\n"
@@ -78,7 +93,11 @@ help_page_1:
     .ascii "  IT AND USE IT.\n"
     .ascii "FIRE=ON  ALT=END\0"
 help_page_2:
+    .ifdef STE
+    .ascii "MENUS        3-4\n"
+    .else
     .ascii "MENUS        3-3\n"
+    .endif
     .ascii "STICK  MOVE THE\n"
     .ascii "       ARROW\n"
     .ascii "FIRE   CHOOSE,\n"
@@ -91,6 +110,23 @@ help_page_2:
     .ascii "\n"
     .ascii "\n"
     .ascii "\n"
+    .ifdef STE
+    .ascii "FIRE=ON  ALT=END\0"
+help_page_3:                                | (STE) the Jaguar pad; the font has no '#'
+    .ascii "STE PAD      4-4\n"
+    .ascii "D-PAD  AS THE\n"
+    .ascii "       STICK\n"
+    .ascii "A      JUMP\n"
+    .ascii "B      SWORD\n"
+    .ascii "C      MAGIC\n"
+    .ascii "OPTION THIS MENU\n"
+    .ascii "PAUSE  PAUSE\n"
+    .ascii "HASH   SAVE,QUIT\n"
+    .ascii "IN MENUS A AND C\n"
+    .ascii "  CHOOSE, B AND\n"
+    .ascii "  HASH GO BACK.\n"
+    .ascii "\n"
+    .endif
     .ascii "FIRE,ALT=END\0"
     .even
     .text

@@ -3,7 +3,7 @@
 The ST shows 16 colours at once; a Faxanadu screen has four background palettes and four sprite palettes of four NES colours
 each, 9 to 19 different colours after rounding to the ST's 3 bits a channel. `palette_plan` makes one 16-colour palette per palette set (the colours of the
 set's background and sprite palettes, with the closest pairs merged when there are more than 16). Block images are
-ST planar: a 16x16 block is 16 lines of four plane words, 128 bytes.
+ST planar: a 16x16 block is 16 lines of four plane words, 128 bytes. The STE build's colours (four bits a channel): `set_ste` (AGENTS.md 5d').
 """
 from __future__ import annotations
 
@@ -25,9 +25,47 @@ NO_IMAGE = 0xFFFF
 # tree pink and the ground yellow. Everything else, the game's screens and the title included, goes by jsnes' table as before.
 SCENE_RGB = {0x0C: (1, 1, 2), 0x10: (5, 5, 5), 0x17: (5, 2, 1), 0x27: (7, 4, 2)}
 
+# The STE build (`build_assets.py --ste`, the assembly's STE): four bits a channel (4096 colours). Every NES colour becomes the nearest STE colour of the
+# same jsnes table (each channel the nearest of the 16 levels 0, 17 ... 255), and a palette register holds a channel as (v >> 1) | (v & 1) << 3: the STE
+# added its fourth bit as bit 3 of the nibble, so the ST's eight values keep their meaning. The scenery colours above exist only in three bits (the author's
+# screenshot was measured that way): for the STE they are scaled to four (v * 15 / 7, rounded), so 7 stays full.
+STE = False
+SCENE_RGB_STE = {n: tuple((v * 15 + 3) // 7 for v in rgb) for n, rgb in SCENE_RGB.items()}
+
+
+def set_ste(on: bool = True) -> None:
+    """Colours of the STE build (four bits a channel) from here on, or of the ST again."""
+    global STE
+    STE = bool(on)
+
+
+def channel_max() -> int:
+    """The brightest value of a channel: 7 on the ST, 15 on the STE."""
+    return 15 if STE else 7
+
+
+def ste_level(value: int) -> int:
+    """An 8-bit channel as the nearest of the STE's 16 levels (level k is k * 17)."""
+    return (value + 8) // 17
+
+
+def ste_nibble(value: int) -> int:
+    """A 4-bit channel value as the STE's palette register holds it: bits 3-1 of the value in bits 2-0, bit 0 in bit 3."""
+    return (value >> 1) | ((value & 1) << 3)
+
+
+def ste_value(nibble: int) -> int:
+    """The other way: a register's nibble as the channel value 0-15."""
+    return ((nibble & 7) << 1) | ((nibble >> 3) & 1)
+
 
 def st_rgb(nes_colour: int, scene: bool = False) -> tuple[int, int, int]:
-    """A NES master colour as the ST's three bits a channel."""
+    """A NES master colour as the ST's three bits a channel (the STE's four in the STE build)."""
+    if STE:
+        if scene and (nes_colour & 0x3F) in SCENE_RGB_STE:
+            return SCENE_RGB_STE[nes_colour & 0x3F]
+        r, g, b = NES_RGB[nes_colour & 0x3F]
+        return ste_level(r), ste_level(g), ste_level(b)
     if scene and (nes_colour & 0x3F) in SCENE_RGB:
         return SCENE_RGB[nes_colour & 0x3F]
     r, g, b = NES_RGB[nes_colour & 0x3F]
@@ -37,19 +75,50 @@ def st_rgb(nes_colour: int, scene: bool = False) -> tuple[int, int, int]:
 def st_from_jsnes(rgb: tuple[int, int, int], scene: bool = False) -> tuple[int, int, int]:
     """The ST colour for a pixel of jsnes' picture (what the tests compare the ST's picture with); `scene` as in `st_rgb`."""
     if scene:
-        for number, own in SCENE_RGB.items():
+        for number, own in (SCENE_RGB_STE if STE else SCENE_RGB).items():
             if tuple(NES_RGB[number]) == tuple(rgb):
                 return own
+    if STE:
+        return ste_level(rgb[0]), ste_level(rgb[1]), ste_level(rgb[2])
     return rgb[0] >> 5, rgb[1] >> 5, rgb[2] >> 5
 
 
 def st_word(rgb: tuple[int, int, int]) -> int:
+    """The palette register's word for a colour (in the STE build the STE's nibble order)."""
+    if STE:
+        return (ste_nibble(rgb[0]) << 8) | (ste_nibble(rgb[1]) << 4) | ste_nibble(rgb[2])
     return (rgb[0] << 8) | (rgb[1] << 4) | rgb[2]
+
+
+def rgb_of_word(word: int, ste: bool | None = None) -> tuple[int, int, int]:
+    """A palette register's word as (r, g, b): 0-7 on the ST, 0-15 on the STE (`ste`: which; default the build's)."""
+    if STE if ste is None else ste:
+        return ste_value(word >> 8 & 15), ste_value(word >> 4 & 15), ste_value(word & 15)
+    return word >> 8 & 7, word >> 4 & 7, word & 7
+
+
+def rgb8_of_word(word: int, ste: bool | None = None) -> tuple[int, int, int]:
+    """A palette register's word as 8-bit (r, g, b), for pictures."""
+    top = 15 if (STE if ste is None else ste) else 7
+    return tuple(v * 255 // top for v in rgb_of_word(word, ste))
+
+
+def white_word() -> int:
+    """White in a palette register: $777 on the ST, $FFF on the STE (the text colour, src/text.s)."""
+    return st_word((channel_max(),) * 3)
+
+
+def fade_word(word: int, step: int, ste: bool | None = None) -> int:
+    """A palette word after `step` quarter steps to black (death_fade, flow_fade_out; 4 is black): each channel's value * (4 - step) // 4."""
+    r, g, b = (v * (4 - step) // 4 for v in rgb_of_word(word, ste))
+    if STE if ste is None else ste:
+        return (ste_nibble(r) << 8) | (ste_nibble(g) << 4) | ste_nibble(b)
+    return (r << 8) | (g << 4) | b
 
 
 @dataclass
 class PalettePlan:
-    colours: list[tuple[int, int, int]]          # the 16 ST colours (r, g, b 0-7), slot 0 is black
+    colours: list[tuple[int, int, int]]          # the 16 ST colours (r, g, b 0-7; 0-15 in the STE build), slot 0 is black
     slot: dict[int, int]                         # NES colour number -> slot
     merged: list[tuple[int, int, int]]           # (nes colour, nes colour it was merged into, distance squared)
 

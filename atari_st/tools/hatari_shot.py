@@ -8,6 +8,9 @@ palette index and the palette), which a golden check can compare.
     hatari_shot.py --tos etos512us.img --prg build/FAXANADU.PRG --out build/screen.png [--vbls 600] [--ram 0]
 
 --ram is Hatari's --memsize: 0 is the 512 KB of a 520 STFM, 1 is 1 MB. Without --tos the TOS environment variable is used.
+--machine (or the FAX_MACHINE environment variable) picks the machine as the Makefile's MACHINE does: st512 (the default: --machine st and --ram),
+st1m (an ST with 1 MB: --machine st --memsize 1024) or ste (an STE with 1 MB, its blitter built in: --machine ste --memsize 1024); `run_hatari` takes it
+as `machine`.
 The EmuTOS image decides the frequency: the German one (etos512de.img) starts at 50 Hz like a PAL machine, the US one at 60 Hz.
 --trace takes Hatari's trace flags, e.g. video_border_v (`detect remove bottom` when the bottom border opens) or video_sync (every write to
 $FF820A with its line and cycle); the log is build/shots/hatari.log.
@@ -30,12 +33,30 @@ SCREEN_STRIDE = 160
 SCREEN_WIDTH = 320
 SCREEN_HEIGHT = 200
 VBL_MARGIN = 60
+# The machines of the Makefile's MACHINE (AGENTS.md 5l): Hatari's machine and its memory (None: the caller's `ram`, 512 KB in the tests).
+MACHINES = {"st512": ("st", None), "st1m": ("st", "1024"), "ste": ("ste", "1024")}
+RAM_BYTES = {"st512": 0x80000, "st1m": 0x100000, "ste": 0x100000}
+
+
+def machine_name(machine: str | None = None) -> str:
+    """The machine asked for: `machine`, else FAX_MACHINE, else st512."""
+    name = machine or os.environ.get("FAX_MACHINE") or "st512"
+    if name not in MACHINES:
+        raise SystemExit(f"machine {name}: st512, st1m or ste")
+    return name
+
+
+def machine_args(machine: str | None, ram: str) -> list[str]:
+    """Hatari's --machine and --memsize for a machine (st512 keeps `ram`)."""
+    kind, memsize = MACHINES[machine_name(machine)]
+    return ["--machine", kind, "--memsize", memsize or ram]
 
 
 def run_hatari(hatari: str, tos: Path, prg: Path, work: Path, vbls: int, ram: str, debug_script: str, trace: str | None,
-               files: dict[str, bytes] | None = None, extra: list[str] | None = None) -> str:
+               files: dict[str, bytes] | None = None, extra: list[str] | None = None, machine: str | None = None) -> str:
     """`files` are more files for the drive's DATA folder (SAVE.SAV; a name with a / is from the drive's root), `extra` more command line options
-    (`--protect-hd on`); the drive is `work/hd` afterwards, the data folder `work/hd/DATA`."""
+    (`--protect-hd on`); the drive is `work/hd` afterwards, the data folder `work/hd/DATA`. `machine` is st512, st1m or ste (default FAX_MACHINE, else
+    st512: `ram` decides the memory only there)."""
     hd = work / "hd"
     if hd.exists():
         shutil.rmtree(hd)
@@ -51,7 +72,7 @@ def run_hatari(hatari: str, tos: Path, prg: Path, work: Path, vbls: int, ram: st
     script_path = work / "dbg.ini"
     script_path.write_text(debug_script, encoding="utf-8")
     command = [
-        hatari, "--tos", str(tos), "--machine", "st", "--memsize", ram, "--cpu-exact", "true", "--compatible", "true",
+        hatari, "--tos", str(tos), *machine_args(machine, ram), "--cpu-exact", "true", "--compatible", "true",
         "--fast-boot", "true", "--fast-forward", "true", "--sound", "off", "--disable-video", "true",
         "--harddrive", str(hd), "--auto", f"C:\\{prg.name}", "--parse", str(script_path), "--log-level", "info",
         # Emulation has to outlive the last breakpoint, or it stops before the condition is ever evaluated.
@@ -99,8 +120,13 @@ def decode_screen(ram: bytes, base: int, lines: int = SCREEN_HEIGHT) -> list[lis
     return rows
 
 
-def write_png(path: Path, rows: list[list[int]], palette_words: list[int]) -> None:
-    palette = [(((w >> 8) & 7) * 36, ((w >> 4) & 7) * 36, (w & 7) * 36) for w in palette_words]
+def write_png(path: Path, rows: list[list[int]], palette_words: list[int], ste: bool = False) -> None:
+    """`ste`: the words are the STE's (four bits a channel, bit 3 of a nibble the lowest bit of the value)."""
+    if ste:
+        level = lambda n: (((n & 7) << 1) | (n >> 3 & 1)) * 17
+        palette = [(level(w >> 8 & 15), level(w >> 4 & 15), level(w & 15)) for w in palette_words]
+    else:
+        palette = [(((w >> 8) & 7) * 36, ((w >> 4) & 7) * 36, (w & 7) * 36) for w in palette_words]
     raw = bytearray()
     for row in rows:
         raw.append(0)
@@ -137,6 +163,7 @@ def main() -> None:
     parser.add_argument("--rows", type=Path, help="also write the picture as raw colour numbers (one byte a pixel, 320 a line) for a test to compare")
     parser.add_argument("--work", type=Path, default=project / "build" / "shots")
     parser.add_argument("--trace", default="", help="Hatari trace flags, e.g. os_base,cpu_exception")
+    parser.add_argument("--machine", default=None, help="st512 (default, or FAX_MACHINE), st1m or ste (the STE build: its colours have four bits a channel)")
     args = parser.parse_args()
     if not str(args.tos) or not args.tos.is_file():
         raise SystemExit("Pass --tos <tos.img> or set the TOS environment variable")
@@ -144,9 +171,9 @@ def main() -> None:
     args.work.mkdir(parents=True, exist_ok=True)
     ram_path = args.work / "ram.bin"
     capture = args.work / "capture.ini"
-    capture.write_text(f"m $ff8200-$ff8260\nsavebin {ram_path} 0 $80000\ncont\n", encoding="utf-8")
+    capture.write_text(f"m $ff8200-$ff8260\nsavebin {ram_path} 0 ${RAM_BYTES[machine_name(args.machine)]:x}\ncont\n", encoding="utf-8")
     log = run_hatari(args.hatari, args.tos, args.prg, args.work, args.vbls, args.ram,
-                     f"b VBL > {args.vbls - 1} :once :file {capture}\n", args.trace or None)
+                     f"b VBL > {args.vbls - 1} :once :file {capture}\n", args.trace or None, machine=args.machine)
     (args.work / "hatari.log").write_text(log, encoding="utf-8")
 
     if "Pterm0()" in log:
@@ -161,7 +188,7 @@ def main() -> None:
     palette_words = read_palette(log)
     rows = decode_screen(ram_path.read_bytes(), base, args.lines)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    write_png(args.out, rows, palette_words)
+    write_png(args.out, rows, palette_words, ste=machine_name(args.machine) == "ste")
     if args.rows:
         args.rows.write_bytes(b"".join(bytes(r) for r in rows))
     print("PALETTE " + " ".join(f"{w:03x}" for w in palette_words))

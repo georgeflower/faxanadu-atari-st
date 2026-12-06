@@ -38,11 +38,25 @@ STREET = ["ALL=1", "AREA=0", "SCREEN=1", "HERO=144,144,0,255,0,0,1", "WORLD=1", 
 HELP_SHOT = Path(os.environ.get("HINT_PICTURE", str(ROOT / "build" / "hint_question.png")))    # the question with its hint, 3x (and .1x.png)
 
 
-def help_lines(page: int) -> list[str]:
-    """The lines of a HELP page as src/help.s has them (14 .ascii lines a page, the last ended by a 0 byte)."""
+def help_lines(page: int, ste: bool = False) -> list[str]:
+    """The lines of a HELP page as src/help.s has them (14 .ascii lines a page, the last ended by a 0 byte), in the ST builds or (`ste`) the STE build:
+    `.ifdef STE` ... `.else` ... `.endif` take the branch of that build."""
     import re
 
-    text = (ROOT / "src" / "help.s").read_text(encoding="utf-8")
+    kept, stack = [], []
+    for line in (ROOT / "src" / "help.s").read_text(encoding="utf-8").split("\n"):
+        word = line.split("|")[0].strip()
+        if word == ".ifdef STE":
+            stack.append(ste)
+        elif word.startswith((".ifdef", ".ifndef", ".if ")):
+            stack.append(True)                                       # (other conditions: kept)
+        elif word == ".else" and stack:
+            stack[-1] = not stack[-1]
+        elif word == ".endif" and stack:
+            stack.pop()
+        elif all(stack):
+            kept.append(line)
+    text = "\n".join(kept)
     block = text.split(f"help_page_{page}:", 1)[1].split("help_page_", 1)[0]
     return [m.group(1) for m in re.finditer(r'\.ascii "([^"\\]*)\\[n0]"', block)]
 

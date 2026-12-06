@@ -35,6 +35,14 @@ choose, Alt or Esc go back (no). Tab
 closes the menu again; HELP in it
 lists the keys.
 
+STE PAD (the STE build only): a Jaguar
+pad in either enhanced joystick port
+works beside the stick and the keys.
+D-pad = the stick, A jump, B sword, C
+spell, Option player menu, Pause
+pause, # save or quit. In menus A or C
+choose, B or # go back.
+
 ITEMS: pick one with Tab > ITEM, then
 Down+Fire (or Down+Alt) on the ground.
 The Mattock breaks one wall in Trunk:

@@ -935,11 +935,18 @@ class ViewerTests(unittest.TestCase):
         bad = [(x, y) for y in range(200) for x in range(320) if rows[y][x] != expected[y][x]]
         self.assertEqual(bad[:5], [], f"{len(bad)} pixels differ")
 
-    def run_scenario(self, make_args: list[str], pokes: list[tuple[int, str, int]], capture: int, name: str):
+    def run_scenario(self, make_args: list[str], pokes: list[tuple[int, str, int]], capture: int, name: str, machine: str | None = None,
+                     trace: str | None = None):
         """Builds the viewer, runs it in Hatari and pokes the stick (`joy`, a byte: 1 up, 2 down, 4 left, 8 right) or the hero's x (`x`, a word) at
-        the given VBLs (`hp`: the hit points of the sprite in slot 7); returns (RAM at the capture VBL, a reader for words by symbol, the Hatari log)."""
+        the given VBLs (`hp`: the hit points of the sprite in slot 7); returns (RAM at the capture VBL, a reader for words by symbol, the Hatari log).
+        `machine` (st512, st1m, ste; default FAX_MACHINE, else st512) builds with MACHINE= and runs on that machine (AGENTS.md 5m); `trace` are Hatari's
+        trace flags (`gemdos`)."""
         import hatari_shot as hs
 
+        machine = hs.machine_name(machine)
+        if machine != "st512":
+            make_args = [*make_args, f"MACHINE={machine}"]
+        ram_end = hs.RAM_BYTES[machine]
         subprocess.run(["make", "-C", str(ROOT), "viewer", *make_args], check=True, capture_output=True)
         nm = subprocess.run([m68k("nm"), str(ROOT / "build" / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
@@ -948,8 +955,8 @@ class ViewerTests(unittest.TestCase):
         work.mkdir(parents=True, exist_ok=True)
         prg = ROOT / "build" / "VIEWER.PRG"
         hatari = shutil.which("hatari")
-        (work / "c0.ini").write_text(f"savebin {work / 'ram0.bin'} 0 $80000\ncont\n", encoding="utf-8")
-        hs.run_hatari(hatari, TOS, prg, work, 500, "0", f"b VBL > 499 :once :file {work / 'c0.ini'}\n", None)
+        (work / "c0.ini").write_text(f"savebin {work / 'ram0.bin'} 0 ${ram_end:x}\ncont\n", encoding="utf-8")
+        hs.run_hatari(hatari, TOS, prg, work, 500, "0", f"b VBL > 499 :once :file {work / 'c0.ini'}\n", None, machine=machine)
         base = (work / "ram0.bin").read_bytes().find(image[sym["start"]:sym["start"] + 48]) - sym["start"]
         self.assertGreater(base, 0)
         script = ""
@@ -991,9 +998,9 @@ class ViewerTests(unittest.TestCase):
                 text = f"memwrite ${base + sym['hero_x']:x} 0x{value >> 8:02x} 0x{value & 255:02x}\ncont\n"
             (work / f"poke{i}.ini").write_text(text, encoding="utf-8")
             script += f"b VBL > {vbl} :once :file {work / f'poke{i}.ini'}\n"
-        (work / "cap.ini").write_text(f"savebin {work / 'ram1.bin'} 0 $80000\nm $ff8200-$ff8260\ncont\n", encoding="utf-8")
+        (work / "cap.ini").write_text(f"savebin {work / 'ram1.bin'} 0 ${ram_end:x}\nm $ff8200-$ff8260\ncont\n", encoding="utf-8")
         script += f"b VBL > {capture} :once :file {work / 'cap.ini'}\n"
-        log = hs.run_hatari(hatari, TOS, prg, work, capture + 1, "0", script, None)
+        log = hs.run_hatari(hatari, TOS, prg, work, capture + 1, "0", script, trace, machine=machine)
         ram = (work / "ram1.bin").read_bytes()
         def word(name: str) -> int:                                    # a word by symbol ("symbol+2": at an offset)
             symbol, _, offset = name.partition("+")

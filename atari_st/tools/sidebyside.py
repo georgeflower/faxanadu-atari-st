@@ -221,7 +221,9 @@ def st_png(rows: list[list[int]], palette: list[int]):
     from PIL import Image
 
     img = Image.new("RGB", (320, 200))
-    rgb = [(((c >> 8) & 7) * 255 // 7, ((c >> 4) & 7) * 255 // 7, (c & 7) * 255 // 7) for c in palette]
+    import st_convert as sc
+
+    rgb = [sc.rgb8_of_word(c) for c in palette]
     img.putdata([rgb[p] for row in rows for p in row])
     return img
 

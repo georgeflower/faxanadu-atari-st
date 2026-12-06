@@ -16,6 +16,9 @@
 | title: everything but the running game) has fire and Space = A (choose), Alternate = B (back); input_poll_game (the main loop, and the
 | waits of a screen change) has fire and Alternate = B (the sword, also with Up held: never the spell), Space = Up and B together (the
 | spell), and the press of Up is a jump (joy_jump, viewer.s). The notes on JOYPAD are in AGENTS.md.
+| With STE (the STE build) a Jaguar pad in either enhanced joystick port works at the same time as the stick and the keys: ste_pad reads both
+| pads at the start of every poll and makes their buttons key presses (the d-pad the arrow keys, B Alternate, C Space, Pause Return, Option Tab,
+| the keypad's # Esc, A a key of its own that is A in the pad, and in the game a new A: the jump). AGENTS.md section 8.
 
     .equ VBL_VECTOR, 0x70
     .equ IKBD_VECTOR, 0x118
@@ -55,6 +58,14 @@
     .equ IN_UPCNT, 394                      | polls (game mode) with Up held on the stick or the arrow key, up to 4; 1 is the press, 3 starts a jump
     .endif
     .equ IN_TRAINER, 395                    | the trainer (T, src/trainer.s): nonzero while it is on (every build)
+    .ifdef STE
+    .equ IN_STEPAD, 396                     | (STE) the pads' buttons in the last poll, a long: ste_pad's bits, 1 = down
+    .equ IN_STEA, 400                       | (STE) $80 when a pad's A went down in this poll (the jump in the game), else 0
+    .equ IN_BYTES, 404
+    .else
+    .equ IN_BYTES, 396
+    .endif
+    .equ SCAN_PADA, 0x7F                    | (STE) the key slot of a pad's A (no key of the keyboard sends it)
 
     .equ PKT_NONE, 0
     .equ PKT_JOY0, 1
@@ -75,7 +86,7 @@ old_vbl:
 old_ikbd:
     .long 0
 input_state:
-    .space 396                              | (392 to 395: the JOYPAD bytes and the trainer)
+    .space IN_BYTES                         | (392 to 395: the JOYPAD bytes and the trainer; STE: 396 to 403, the pads)
 
     .text
 
@@ -101,10 +112,14 @@ frame_init:
     tst.b 2(%a0)
     bra.s 1b
 2:  lea input_state(%pc), %a0
+    .ifdef STE
+    moveq #(IN_BYTES/4)-1, %d1
+    .else
     .ifdef JOYPAD
     moveq #(396/4)-1, %d1
     .else
     moveq #(392/4)-1, %d1
+    .endif
     .endif
 3:  clr.l (%a0)+
     dbra %d1, 3b
@@ -238,6 +253,9 @@ input_poll_game:                            | the running game: once a frame, fr
 ip_go:
     .endif
     lea IN_KEYS(%a1), %a2
+    .ifdef STE
+    bsr.w ste_pad                           | (STE) the Jaguar pads, as keys
+    .endif
 1:  moveq #0, %d2
     move.b IN_TAIL(%a1), %d2
     cmp.b IN_HEAD(%a1), %d2
@@ -399,6 +417,9 @@ ip_go:
 27: tst.b %d1
     beq.s 29f
     andi.b #0x77, %d0                       | the game: Up is new when the stick's Up (not Space's) was pressed in this poll; A is never new here
+    .ifdef STE
+    or.b IN_STEA(%a1), %d0                  | (STE) but for a pad's A pressed in this poll: the jump (joy_jump)
+    .endif
     cmpi.b #1, IN_UPCNT(%a1)
     bne.s 29f
     ori.b #NES_UP, %d0
@@ -419,6 +440,9 @@ key_map:
     .byte 0x38, NES_B                       | Alternate
     .byte 0x1C, NES_START                   | Return
     .byte 0x0F, NES_SELECT                  | Tab
+    .ifdef STE
+    .byte SCAN_PADA, NES_A                  | (STE) a pad's A
+    .endif
     .byte 0
     .even
 

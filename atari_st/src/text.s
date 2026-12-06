@@ -18,7 +18,7 @@
 
     .text
 | text_planes: for each of the four planes a word, $FFFF when the text colour has that plane's bit. The text is white (the author, 12 Nov 2026): the
-| colour is the first white slot ($777) of the package's palette (a building's people's palette is the package's, scene_palette), else slot 15. While a
+| colour is the first white slot (WHITE: $777, $FFF on the STE) of the package's palette (a building's people's palette is the package's, scene_palette), else slot 15. While a
 | portrait is up its own palette is on the hardware: portrait_open sets the planes from it (text_color_at) and text_color leaves them. (The hardware's
 | registers are not read: their unused bits read as noise.) Every palette set has white but Branch's outside set 8.
 text_color:
@@ -41,8 +41,8 @@ text_color_at:
     movem.l %d0-%d5/%a0-%a1, -(%sp)
     moveq #1, %d3                           | the colour looked at
 1:  move.w (%a0)+, %d0
-    andi.w #0x777, %d0
-    cmpi.w #0x777, %d0
+    andi.w #WHITE, %d0
+    cmpi.w #WHITE, %d0
     beq.s 6f
     addq.w #1, %d3
     cmpi.w #16, %d3

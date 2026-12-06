@@ -111,7 +111,7 @@ class FormatTests(unittest.TestCase):
 
     def test_sizes(self) -> None:
         sizes = {n: (len(r.blob), len(r.packed)) for n, r in built().items()}
-        self.assertEqual({n: s[0] for n, s in sizes.items()}, {"TITLE": 9452, "INTRO": 9844, "OUTRO": 10084})
+        self.assertEqual({n: s[0] for n, s in sizes.items()}, {"TITLE": 10924, "INTRO": 9844, "OUTRO": 10084})
         for n, (raw, packed) in sizes.items():
             self.assertLess(packed, 8000, n)
             self.assertLess(packed, raw, n)
@@ -128,7 +128,7 @@ class FormatTests(unittest.TestCase):
     def test_counts_and_palettes(self) -> None:
         import splash
         title, intro, outro = (unpacked(n) for n in ("TITLE", "INTRO", "OUTRO"))
-        self.assertEqual((title[1]["tile_count"], intro[1]["tile_count"], outro[1]["tile_count"]), (242, 148, 124))
+        self.assertEqual((title[1]["tile_count"], intro[1]["tile_count"], outro[1]["tile_count"]), (288, 148, 124))
         self.assertEqual((intro[1]["image_count"], outro[1]["image_count"]), (68, 87))
         for parts, words in (title, intro, outro):
             self.assertEqual(len(parts["tiles"]), 32 * words["tile_count"] + (-32 * words["tile_count"]) % 4)
@@ -211,7 +211,8 @@ class TitleTests(unittest.TestCase):
         splash.draw_sprites(screen, [(cx, cy, 0)], [arrow])
         palette = splash.palette_rgb(parts["palette"])
         shot = rgb(golden()["title"])
-        bad = compare(screen, palette, shot, lambda line: splash.nes_row_of_title_row(line // 8) * 8 + line % 8)
+        credit = range(8 * splash.CREDIT_ROWS[0], 8 * splash.CREDIT_ROWS[-1] + 8)      # the port's credit, not in the ROM (CreditTests)
+        bad = compare(screen, palette, shot, lambda line: -1 if line in credit else splash.nes_row_of_title_row(line // 8) * 8 + line % 8)
         self.assertEqual(bad, 0)
         for line in range(200):                     # outside the 256 pixels of the picture the screen is black
             self.assertEqual(set(screen[line][:32]) | set(screen[line][288:]), {0})
@@ -223,6 +224,75 @@ class TitleTests(unittest.TestCase):
         nt = built()["TITLE"].extra["scene"].nt
         self.assertFalse(any(nt[18 * 32:19 * 32]), "the dropped row is blank")
         self.assertFalse(any(nt[:2 * 32]) or any(nt[28 * 32:]), "rows 0-1 and 28-29 are blank")
+
+
+@unittest.skipUnless(ROM.exists(), "needs the ROM")
+class CreditTests(unittest.TestCase):
+    """The port's credit on the title ("PORTED TO ATARI ST BY Q", the author, 6 Dec 2026): in the title's letters and colours, centred, inside the screen,
+    on rows that are blank in the ROM's picture (jsnes: nothing there but the backdrop)."""
+
+    def picture(self) -> tuple[list[list[int]], list[tuple]]:
+        import splash
+        parts, words = unpacked("TITLE")
+        return splash.render_background(parts, words), splash.palette_rgb(parts["palette"])
+
+    def expected(self) -> dict[tuple[int, int], tuple]:
+        """{(x, line): ST colour} of every pixel of the credit's text, from the ROM's letter tiles and the copyright line's palette."""
+        import splash
+        scene = built()["TITLE"].extra["scene"]
+        pal = splash.cell_palette(scene, 23, 16)
+        out = {}
+        for i, ch in enumerate(splash.CREDIT):
+            raw = scene.bg_tiles[splash.letter_tile(ch)] if ch != " " else bytes(16)
+            for y in range(8):
+                for dx in range(8):
+                    v = ((raw[y] >> (7 - dx)) & 1) | ((raw[8 + y] >> (7 - dx)) & 1) << 1
+                    out[splash.ST_X + splash.CREDIT_X + 8 * i + dx, splash.CREDIT_Y + y] = sc.st_rgb(pal[v])
+        return out
+
+    def test_the_line_is_there_in_the_title_s_letters_and_colours(self) -> None:
+        screen, palette = self.picture()
+        want = self.expected()
+        self.assertEqual([p for p, c in want.items() if palette[screen[p[1]][p[0]]] != c], [])
+        lit = [p for p, c in want.items() if c != (0, 0, 0)]
+        self.assertGreater(len(lit), 300)
+        # the copyright line's text colours are the credit's
+        cr = {palette[screen[8 * 20 + y][x]] for y in range(8) for x in range(32, 288)} - {(0, 0, 0)}
+        self.assertEqual({c for p, c in want.items() if c != (0, 0, 0)}, cr)
+
+    def test_the_line_is_centred_inside_the_screen_and_nothing_else_is_in_its_rows(self) -> None:
+        import splash
+        screen, _ = self.picture()
+        rows = range(8 * splash.CREDIT_ROWS[0], 8 * splash.CREDIT_ROWS[-1] + 8)
+        lit = [(x, y) for y in rows for x in range(320) if screen[y][x]]
+        want = set(self.expected())
+        self.assertTrue(set(lit) <= want, "only the credit in its rows")
+        left = splash.ST_X + splash.CREDIT_X
+        self.assertEqual(left + 8 * len(splash.CREDIT) - 160, 160 - left, "centred on the screen")
+        xs, ys = [x for x, _ in lit], [y for _, y in lit]
+        self.assertTrue(splash.ST_X <= min(xs) and max(xs) < splash.ST_X + 256 and 0 <= min(ys) and max(ys) < 200, "inside the scene and the screen")
+        self.assertLessEqual(max(xs) - 159, 160 - min(xs) + 1, "the lit pixels about the centre")
+        self.assertGreaterEqual(min(ys), 8 * 17 + 8 + 2, "below START and its arrow")
+        self.assertLess(max(ys), 8 * 20, "above the copyright line")
+        self.assertEqual(splash.CREDIT, "PORTED TO ATARI ST BY Q")
+
+    def test_its_rows_are_blank_in_the_rom_s_picture(self) -> None:
+        import splash
+        nt = built()["TITLE"].extra["scene"].nt
+        for r in splash.CREDIT_ROWS:
+            n = splash.nes_row_of_title_row(r)
+            self.assertFalse(any(nt[n * 32:n * 32 + 32]), f"NES row {n}")
+        if not NODE:
+            return
+        shot, back = rgb(golden()["title"]), None
+        for r in splash.CREDIT_ROWS:
+            n = splash.nes_row_of_title_row(r)
+            for line in range(8 * n, 8 * n + 8):
+                px = {tuple(shot[(line * 256 + x) * 3:(line * 256 + x) * 3 + 3]) for x in range(8, 248)}
+                back = back or px
+                self.assertEqual(len(px), 1, f"jsnes: one colour on NES line {line}")
+                self.assertEqual(px, back)
+        self.assertEqual(sc.st_from_jsnes(next(iter(back))), (0, 0, 0))
 
 
 def first_record(oams: list[list[int]], enough: int = 1) -> int:

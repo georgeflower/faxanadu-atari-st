@@ -19,7 +19,14 @@ plays at the PAL speed everywhere (on a 60 Hz display it holds every sixth
 frame back). In the busiest rooms both builds keep the game's speed and
 draw fewer pictures instead. Give `NTSC=1` to every `make`; without it `make` builds the PAL
 version again (the Makefile warns). Details in
-[atari_st/README.md](atari_st/README.md#ntsc--60-hz-option). The
+[atari_st/README.md](atari_st/README.md#ntsc--60-hz-option). **1 MB ST and STE:** `make -C atari_st MACHINE=st1m` builds
+`Fax###M.st` for an ST with 1 MB, and `make -C atari_st MACHINE=ste`
+builds `Fax###E.st` for an STE with 1 MB and the blitter (with `NTSC=1`:
+`Fax###MN.st`, `Fax###EN.st`). They read all the game's data into
+memory once at start-up, so doors and areas never wait for the floppy.
+The STE disk also has the STE's colours and takes Jaguar pads; the
+blitter and the hardware scroll come later. Details in
+[atari_st/README.md](atari_st/README.md#1-mb-st-and-ste). The
 port lives in [atari_st](atari_st) (see `atari_st/AGENTS.md` and
 `atari_st/PLAN.md`). Built with AI help.
 

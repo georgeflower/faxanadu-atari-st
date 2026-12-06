@@ -17,7 +17,9 @@ the map is at x = 32 + 8c, row r at line 8r. A sprite image is 8 lines of a mask
 
 TITLE.DAT   the title: the NES screen with rows 2-27 re-laid out in the 25 rows of the ST: the NES rows 2-17 (the logo) are rows 0-15, 18 (blank) is dropped, 19-27 are
             rows 16-24, so START and CONTINUE are on row 17 and the three lines of small print on rows 20, 22 and 24, nothing else moves. The arrow (one sprite image)
-            is drawn at the cursor's place: 1 line above the row of START.
+            is drawn at the cursor's place: 1 line above the row of START. The port's credit (`CREDIT`, not in the ROM) is in rows 18 and 19 (blank in the ROM),
+            halfway between START and the copyright line, in the title's letters and colours, centred on the screen: it is not on the tile grid, so its tiles
+            (parts of the letters) are made here; the 68000 draws them like the others.
 INTRO.DAT   the hero walks up the road, the palette fades out. OUTRO.DAT: the ending (the hero walks away down the road, two sparkles, a waterfall). Both: the
             background as above from NES rows 3-27 (NES line 24 is ST line 0), the sprite images, the frame descriptors as "poses" and the engine's tables.
             A pose is a list of triples (x offset, line offset, image number) as words ended by $FFFF in x; the sprite is drawn at x = X + x offset (ST pixels),
@@ -58,6 +60,12 @@ TITLE_WORDS = ("tile_count", "map_cols", "map_rows", "map_x")
 # The `tables` part, in bytes (offsets are written to splash.inc as INTRO_T_x / OUTRO_T_x):
 INTRO_TABLE = (("start", 4), ("threshold", 5), ("vx", 4), ("vy", 4), ("frame", 20))
 OUTRO_TABLE = (("start", 4), ("threshold", 5), ("vx", 4), ("vy", 4), ("frame", 20), ("sparkle_frame", 8), ("sparkle_start", 8), ("waterfall", 3))
+
+
+CREDIT = "PORTED TO ATARI ST BY Q"             # the port's credit on the title (the author, 6 Dec 2026); the title's font has capitals only
+CREDIT_X = (8 * MAP_COLS - 8 * len(CREDIT)) // 2    # its left edge in the 256 pixels of the scene: centred on the screen (36, half a tile)
+CREDIT_Y = 148                                  # its top line: halfway between START (lines 136-143) and the copyright line (160-167)
+CREDIT_ROWS = (18, 19)                          # the ST rows it is in: NES rows 21 and 22, blank in the ROM, with the copyright line's attributes
 
 
 def nes_row_of_title_row(r: int) -> int:
@@ -234,11 +242,60 @@ class Result:
         return lz.overrun(self.packed)
 
 
+def letter_tile(ch: str) -> int:
+    """The title's tile id of a capital letter (A-Z from $E0) or of a space (0)."""
+    if ch == " ":
+        return 0
+    assert "A" <= ch <= "Z", f"the title's font has no {ch!r}"
+    return 0xE0 + ord(ch) - ord("A")
+
+
+def credit_cells(scene: Scene, text: str = CREDIT, x: int = CREDIT_X, y: int = CREDIT_Y) -> dict[tuple[int, int], bytes]:
+    """{(ST row, map column): NES tile (16 bytes)} of `text` in the title's letters with its top left pixel at (x, y) of the scene (x from its left edge,
+    y the ST line); each tile may hold parts of up to four letters' tiles. Tiles with nothing in them are left out."""
+    top = y // 8
+    canvas = [[0] * (8 * MAP_COLS) for _ in range(16)]
+    for i, ch in enumerate(text):
+        t = letter_tile(ch)
+        if not t:
+            continue
+        raw = scene.bg_tiles[t]
+        for ty in range(8):
+            for dx in range(8):
+                canvas[y - 8 * top + ty][x + 8 * i + dx] = ((raw[ty] >> (7 - dx)) & 1) | ((raw[8 + ty] >> (7 - dx)) & 1) << 1
+    cells = {}
+    for r in range(2):
+        for c in range(MAP_COLS):
+            px = [row[8 * c:8 * c + 8] for row in canvas[8 * r:8 * r + 8]]
+            if any(any(line) for line in px):
+                cells[top + r, c] = (bytes(sum((line[dx] & 1) << (7 - dx) for dx in range(8)) for line in px)
+                                     + bytes(sum((line[dx] >> 1) << (7 - dx) for dx in range(8)) for line in px))
+    return cells
+
+
+def add_credit(scene: Scene, plan: sc.PalettePlan, tiles: list[bytes], tmap: bytes) -> bytes:
+    """Puts the credit's tiles in CREDIT_ROWS of the map (new images appended to `tiles`); those rows must be blank in the ROM's picture."""
+    for r in CREDIT_ROWS:
+        nes_row = nes_row_of_title_row(r)
+        assert not any(scene.nt[nes_row * 32:nes_row * 32 + 32]), f"ST row {r} is not blank"
+    cells = list(int.from_bytes(tmap[2 * i:2 * i + 2], "big") for i in range(len(tmap) // 2))
+    index = {img: i for i, img in enumerate(tiles)}
+    for (r, c), raw in credit_cells(scene).items():
+        assert r in CREDIT_ROWS
+        img = sc.st_tile_image(raw, cell_palette(scene, nes_row_of_title_row(r), c), plan)
+        if img not in index:
+            index[img] = len(tiles)
+            tiles.append(img)
+        cells[r * MAP_COLS + c] = index[img]
+    return b"".join(v.to_bytes(2, "big") for v in cells)
+
+
 def build_title(rom: fr.Rom) -> Result:
     scene = title_scene(rom)
     plan = _plan(scene.bg, scene.spr[:1])
     rows = [nes_row_of_title_row(r) for r in range(ST_ROWS)]
     tiles, tmap = background(scene, plan, rows)
+    tmap = add_credit(scene, plan, tiles, tmap)
     arrow = sc.sprite_image(scene.spr_tiles[0x72], False, scene.spr[0], plan)
     # the cursor: sprite x, y from the ROM's OAM (StartScreen_Draw: y 158, x 52 for START and 116 for CONTINUE); line = NES line - 24 (3 rows up)
     cursor = b"".join(v.to_bytes(2, "big") for x in (52, 116) for v in (x + ST_X, 158 + 1 - 8 * 3))
@@ -411,12 +468,8 @@ def pose_triples(poses: bytes, frame: int, X: int, Y: int) -> list[tuple[int, in
 
 
 def palette_rgb(palette: bytes) -> list[tuple[int, int, int]]:
-    """The 16 ST colour words as (r, g, b) 0-7."""
-    out = []
-    for i in range(16):
-        w = int.from_bytes(palette[2 * i:2 * i + 2], "big")
-        out.append(((w >> 8) & 7, (w >> 4) & 7, w & 7))
-    return out
+    """The 16 ST colour words as (r, g, b) 0-7 (0-15 in the STE build)."""
+    return [sc.rgb_of_word(int.from_bytes(palette[2 * i:2 * i + 2], "big")) for i in range(16)]
 
 
 def main() -> int:

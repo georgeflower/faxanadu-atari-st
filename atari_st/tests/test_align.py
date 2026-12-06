@@ -53,7 +53,16 @@ def odd_places(listing: str) -> list[str]:
 @unittest.skipUnless(NEEDS, "needs the ROM, cc65 and the m68k binutils")
 class AlignmentTests(unittest.TestCase):
     def test_the_disks_program_has_no_instruction_or_word_at_an_odd_address(self) -> None:
-        subprocess.run(["make", "-C", str(ROOT), "viewer", "ALL=1", "WORLD=1,2,3,5,6,7", f"VIEWER_DEFS={DISK_DEFS}"], check=True, capture_output=True)
+        self.check_build([])
+
+    def test_the_1_mb_and_ste_disks_programs_too(self) -> None:
+        """MACHINE=st1m and MACHINE=ste (AGENTS.md 5m) assemble src/machine.s and more."""
+        for machine in ("st1m", "ste"):
+            with self.subTest(machine=machine):
+                self.check_build([f"MACHINE={machine}"])
+
+    def check_build(self, extra: list[str]) -> None:
+        subprocess.run(["make", "-C", str(ROOT), "viewer", "ALL=1", "WORLD=1,2,3,5,6,7", f"VIEWER_DEFS={DISK_DEFS}", *extra], check=True, capture_output=True)
         listing = (ROOT / "build" / "viewer.lst").read_text(encoding="utf-8", errors="replace")
         self.assertEqual(odd_places(listing), [])
         sections = subprocess.run([m68k("objdump"), "-h", str(ROOT / "build" / "viewer.o")], check=True, capture_output=True, text=True).stdout

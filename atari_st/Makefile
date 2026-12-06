@@ -30,6 +30,23 @@ BUILD_NUMBER := $(shell printf '%03d' $$(git rev-list --count HEAD))
 # are converted with the NTSC CPU clock (MUSIC_CLOCK=ntsc). Its disk is Fax###N.st. Without NTSC=1 it is the Europe ROM at the PAL speed: one step a
 # VBL at 50 Hz, and on a 60 Hz display (an NTSC ST, or a PAL ST set to 60 Hz) the game's disk holds every sixth VBL back (HOLD_60HZ), so the game and
 # the music keep the PAL speed. HOLD= leaves the hold out (the test builds never have it: they run in Hatari at 60 Hz, one step a VBL).
+# MACHINE: the machine the build is for (AGENTS.md 5l). st512 (the default) is the 520 STFM with 512 KB; st1m an ST with 1 MB (MEM1M: every data file is read
+# into memory at start-up, no disk access after that but the save), its disk Fax###M.st; ste an STE with 1 MB and the blitter (STE, which implies MEM1M),
+# Fax###E.st. With NTSC=1 they are Fax###MN.st and Fax###EN.st. The program checks at start-up that it has the machine and the memory it needs.
+MACHINE ?= st512
+ifeq ($(MACHINE),st512)
+MACHINE_DEFS :=
+MACHINE_TAG :=
+else ifeq ($(MACHINE),st1m)
+MACHINE_DEFS := --defsym MEM1M=1
+MACHINE_TAG := M
+else ifeq ($(MACHINE),ste)
+MACHINE_DEFS := --defsym STE=1
+MACHINE_TAG := E
+STE_ASSETS := --ste
+else
+$(error MACHINE=$(MACHINE): st512 (the default), st1m or ste)
+endif
 NTSC ?=
 HOLD ?= 1
 ifeq ($(NTSC),1)
@@ -38,21 +55,27 @@ REGION := us
 MUSIC_CLOCK ?= ntsc
 SOUND_REC := build/refnes/sound_us
 SPEED_DEFS := --defsym SPEED_NTSC=1
-DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER)N.st
+DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER)$(MACHINE_TAG)N.st
 else
 ROM_FILE ?= ../ext/Faxanadu_Europe.nes
 REGION := eu
 MUSIC_CLOCK ?= pal
 SOUND_REC := build/refnes/sound
 SPEED_DEFS :=
-DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER).st
+DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER)$(MACHINE_TAG).st
 endif
 # The last disk's setting: a plain `make` after `make NTSC=1` builds the PAL version (build/obj is the same folder), which the Makefile says.
 SPEED_STAMP := build/speed.stamp
+MACHINE_STAMP := build/machine.stamp
 ifneq ($(filter disk viewerdisk,$(or $(MAKECMDGOALS),disk)),)
 ifneq ($(NTSC),1)
 ifeq ($(shell cat $(SPEED_STAMP) 2>/dev/null),NTSC=1)
 $(warning The last disk was NTSC=1: this one is the PAL version (Europe ROM). For the NTSC one: make NTSC=1)
+endif
+endif
+ifneq ($(shell cat $(MACHINE_STAMP) 2>/dev/null),MACHINE=$(MACHINE))
+ifneq ($(wildcard $(MACHINE_STAMP)),)
+$(warning The last disk was $(shell cat $(MACHINE_STAMP)): this one is for MACHINE=$(MACHINE))
 endif
 endif
 endif
@@ -93,6 +116,7 @@ DISK_OBJ := $(BUILD_DIR)/obj
 diskbuild:
 	@mkdir -p $(dir $(SPEED_STAMP))
 	@printf 'NTSC=%s\n' '$(NTSC)' > $(SPEED_STAMP)
+	@printf 'MACHINE=%s\n' '$(MACHINE)' > $(MACHINE_STAMP)
 	$(MAKE) --no-print-directory viewer BUILD_DIR=$(DISK_OBJ) ALL=1 WORLD=$(DISK_WORLD) VIEWER_DEFS="$(VIEWER_DEFS) $(DISK_DEFS)" SOUND_REQUIRE=--require
 disk viewerdisk: diskbuild
 	$(PYTHON) $(TOOLS_DIR)/make_disk.py --game $(DISK) $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)
@@ -141,6 +165,8 @@ HERO ?= 144,144,0,255,0,0,1
 HUD ?= 16,0,0,0,0
 HUD2 ?=
 VIEWER_DEFS ?=
+# STE_ASSETS=--ste: the asset tools make the STE build's colours (four bits a channel, AGENTS.md 5d'); MACHINE=ste sets it (with --defsym STE=1)
+STE_ASSETS ?=
 # ALL=1: every screen of the area (scrolling and doors anywhere in it), not only those around SCREEN
 ALL ?=
 WORLD ?=
@@ -152,14 +178,17 @@ VIEWER_PRG := $(BUILD_DIR)/VIEWER.PRG
 # The recordings of each ROM are kept in a folder of their own (SOUND_REC); MUSIC_CLOCK is the NES CPU clock the pitches are converted with.
 # The game's disk never goes out silent: diskbuild passes --require, which stops the build when the sounds cannot be made.
 SOUND_ARGS = --record $(SOUND_REQUIRE) --rom $(ROM_FILE) --rec $(SOUND_REC) --clock $(MUSIC_CLOCK) --out $(GENERATED)/sound.bin
+# MEM1M (MACHINE=st1m, ste): the room for the data files the start-up reads into memory (src/machine.s, store_load): every .DAT but TOWN.DAT (read once
+# into TOS's screen memory as in every build), 18 bytes of name and length and the file (made even) each, and a 0 at the end.
+STORE_BYTES = for f in $(GENERATED)/*.DAT; do case $$f in */TOWN.DAT) ;; *) wc -c < $$f ;; esac; done | awk '{ s += 18 + $$1 + $$1 % 2 } END { print s + 2 }'
 sound:
 	$(PYTHON) $(TOOLS_DIR)/build_sound.py $(SOUND_ARGS)
 viewer:
 	@mkdir -p $(BUILD_DIR)
 	$(PYTHON) $(TOOLS_DIR)/build_sound.py $(SOUND_ARGS)
 	rm -f $(GENERATED)/*.DAT
-	$(PYTHON) $(TOOLS_DIR)/build_assets.py --rom $(ROM_FILE) --region $(REGION) --area $(AREA) --screen $(SCREEN) --camera $(CAMERA) $(if $(ALL),--all) $(if $(WORLD),--world $(WORLD)) --hero $(HERO) --hud $(HUD) --hud2 '$(HUD2)' --out $(GENERATED)
-	$(AS) -m68000 -I $(GENERATED) -I $(SRC_DIR) $(VIEWER_DEFS) $(SPEED_DEFS) -al=$(BUILD_DIR)/viewer.lst -o $(BUILD_DIR)/viewer.o $(SRC_DIR)/viewer.s
+	$(PYTHON) $(TOOLS_DIR)/build_assets.py --rom $(ROM_FILE) --region $(REGION) --area $(AREA) --screen $(SCREEN) --camera $(CAMERA) $(if $(ALL),--all) $(if $(WORLD),--world $(WORLD)) --hero $(HERO) --hud $(HUD) --hud2 '$(HUD2)' $(STE_ASSETS) --out $(GENERATED)
+	$(AS) -m68000 -I $(GENERATED) -I $(SRC_DIR) $(VIEWER_DEFS) $(SPEED_DEFS) $(MACHINE_DEFS) $(if $(MACHINE_DEFS),--defsym STORE_BYTES=$$($(STORE_BYTES))) -al=$(BUILD_DIR)/viewer.lst -o $(BUILD_DIR)/viewer.o $(SRC_DIR)/viewer.s
 	$(LD) $(LDFLAGS) -o $(BUILD_DIR)/viewer.elf $(BUILD_DIR)/viewer.o
 	$(PYTHON) $(TOOLS_DIR)/check_reach.py --nm $(NM) --text-base start --listing $(BUILD_DIR)/viewer.lst $(BUILD_DIR)/viewer.elf $(SRC_DIR)/viewer.s
 	$(OBJCOPY) -O binary $(BUILD_DIR)/viewer.elf $(BUILD_DIR)/viewer.bin
