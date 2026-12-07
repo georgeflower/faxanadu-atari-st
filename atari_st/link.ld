@@ -6,6 +6,9 @@
  * .sounddata (the songs, 150 KB) and .stack go last: nothing reaches them with a displacement. The program finds the sounds from
  * its first byte plus sound_start.
  *
+ * .text.ste (the STE build's blitter code, src/steblit.s; nothing in the other builds) lies behind the tables: in .text.late it would push
+ * .rodata out of the reach of .text.
+ *
  * image_size is the length of the whole image, for Mshrink.
  */
 SECTIONS
@@ -22,6 +25,7 @@ SECTIONS
     *(.rodata*)
     *(.herodata)
     *(.batchdata)
+    *(.text.ste)
     sound_start = ABSOLUTE(.);
     *(.sounddata)
     *(.stack*)

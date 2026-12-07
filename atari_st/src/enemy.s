@@ -3503,10 +3503,18 @@ water_frame:                                | SPRITE_FOUNTAIN_PHASES by (counter
     movea.l en_nm(%pc), %a3
     move.w behind_v(%pc), %d0
     bne.s en_draw_behind
+    .ifdef STE_BLIT
+    bsr.w ste_tiles                         | (the STE: the pose as one picture with the blitter, src/steblit.s; en_tiles when it is not one for it)
+    .else
     bsr.w en_tiles
+    .endif
     bra.s en_draw_done
 en_draw_behind:
+    .ifdef STE_BLIT
+    bsr.w ste_tiles                         | (the STE: also behind the background, src/steblit.s ste_behind)
+    .else
     bsr.w en_tiles_behind
+    .endif
 en_draw_done:
     addq.l #8, %sp
     movea.l (%sp)+, %a3

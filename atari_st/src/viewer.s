@@ -43,6 +43,14 @@
     .ifndef MEM1M
     .equ MEM1M, 1
     .endif
+    .ifndef NO_BLITTER                      | STE_BLIT: the blitter draws (src/steblit.s). NO_BLITTER=1 leaves it out: the STE build drawn by the 68000 as the
+    .equ STE_BLIT, 1                        | ST builds are (the tests compare the two; and a way to measure)
+    .endif
+    .macro STE_GATE target                  | a jump to \target in src/steblit.s, which is out of a branch's reach: the address is worked out from this place
+    pea 771f(%pc)
+771: addi.l #\target-771b, (%sp)
+    rts
+    .endm
     .endif
     .equ END_FREEZE, 1                      | flow.s end_state: the final boss is dead (120 frozen frames), the hero walks to the King, the script's FINISH_GAME was run
     .equ END_WALK, 2
@@ -147,11 +155,17 @@ start:
     jsr (%a0)                               | (src/machine.s) the machine and the memory the build needs, else a message and the end
     .endif
 
+    .ifdef HERO_SHIFT                       | (the 1 MB ST build, src/heroshift.s: d0 = the same sum and the room the memory has for the hero's images shifted in advance)
+    lea game_start(%pc), %a0
+    adda.l #hs_room, %a0
+    jsr (%a0)
+    .else
     move.l #image_size, %d0
     .ifdef MEM1M
     addi.l #0x100+BUFFER_BYTES+PACKAGE_SPAN+NPC_RAM_BYTES+STORE_BYTES, %d0 | and the store (src/machine.s)
     .else
     addi.l #0x100+BUFFER_BYTES+PACKAGE_SPAN+NPC_RAM_BYTES, %d0 | the image, the basepage and room behind the image for the screens and the package in use with its flag tables (the packed file is read to the end of that room); TOWN.DAT lies in TOS's own screen (town_buf)
+    .endif
     .endif
     move.l 4(%a3), %d1                      | p_hitpa: the end of the memory the program was given
     sub.l %a3, %d1
@@ -635,6 +649,9 @@ copy_screen:
 | the playfield); of the margins (the HUD) only the right one's first group can have sprite pixels in it (a tile that starts in the playfield reaches 15
 | pixels over its right edge at most; one that starts left of it is not drawn): it comes from its clean copy (margin_ptr); the other margin groups are not touched.
 restore_rect:
+    .ifdef STE_BLIT
+    STE_GATE ste_restore                    | (the STE: the blitter copies it, src/steblit.s)
+    .else
     movem.l %d0-%d6/%a0-%a3, -(%sp)
     movem.w (%a0), %d0-%d3                  | x0, x1, y0, y1
     cmpi.w #LEFT_BYTES*2, %d0
@@ -693,6 +710,7 @@ restore_rect:
     bsr.w rect_copy
 9:  movem.l (%sp)+, %d0-%d6/%a0-%a3
     rts
+    .endif
 
 | The pad moves the hero (a demonstration, not the game's physics): two pixels a frame, the walk frame changes every six frames.
 | The hero's walking as the ROM does it (tools/hero_physics.py is the reference, tests/test_hero_physics.py checks it against the game):
@@ -1618,6 +1636,10 @@ draw_spell:
     move.w %d4, %d0                         | the halves of it that are behind the background (CastMagic_CalculateVisibility, at the spell's place)
     move.w 8(%a2), %d1
     bsr.w behind_set
+    .ifdef STE_BLIT
+    bsr.s ste_spell_gate                    | (the STE: the pose as one picture with the blitter, src/steblit.s; Z set: drawn)
+    beq.s draw_spell_end
+    .endif
     movea.l %a5, %a6                        | the tiles with the enemies' blitter (the images are in its layout: st_convert.magic_anim_assets), or through
     movea.l en_nm(%pc), %a3                 | behind_tile like the hero's when a half of the spell is behind a pillar
     moveq #-1, %d6                          | (en_blit's constants are not made yet)
@@ -1641,6 +1663,10 @@ draw_spell:
 draw_spell_end:
 9:  movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5-%a6
     rts
+    .ifdef STE_BLIT
+ste_spell_gate:
+    STE_GATE ste_spell_tiles
+    .endif
 
 | The Tilte explosion (CastMagic_FinishHandler_TilteAfterFirstHit), entered from draw_spell with a2 = spell_state and the registers saved: four pieces (poses 32 to
 | 35 of magic_anim: top left, bottom left, top right, bottom right), the counter (1 to 15) times 2 pixels from the spell's place in both directions. A piece's
@@ -2415,6 +2441,9 @@ clear_margins:
     adda.w %d0, %a0
     movem.w (%a0), %d0-%d3                  | x0, x1, y0, y1
 clear_box:                                  | the same for the box d0-d3 (x0, x1, y0, y1); a4 = the screen drawn into
+    .ifdef STE_BLIT
+    STE_GATE ste_clear_box                  | (the STE: the blitter copies it, src/steblit.s)
+    .else
     cmpi.w #320-LEFT_BYTES*2, %d1
     ble.s 9f
     cmpi.w #WIN_TOP, %d2
@@ -2438,6 +2467,7 @@ clear_box:                                  | the same for the box d0-d3 (x0, x1
     lea STRIDE-8(%a1), %a1
     dbra %d3, 4b
 9:  rts
+    .endif
 
 | Draws a screen's whole playfield (208 lines of PF_STRIDE bytes) into a buffer. a5 = the block ids (16 to a row), a4 = the buffer.
 | Clobbers d0-d7, a0-a3, a6.
@@ -2598,9 +2628,25 @@ do_scroll:
     lea scroll_x0(%pc), %a0
     move.w hero_x(%pc), (%a0)+              | where he ran off (241 walking, up to 248 knocked back) and the way he faced
     move.w hero_flip(%pc), (%a0)
+    .ifdef STE_BLIT                         | (the STE: the left one of the two playfields must be the lower in memory, for the blit of the word that has pixels of
+    lea pf_job+4(%pc), %a0                  | both, src/steblit.s ste_hwindow; when it is not, the old one moves to the other region in the wait, as up and down: sw_chunk)
+    clr.w (%a0)
+    moveq #0, %d3
+    move.l pf_ptr(%pc), %d2
+    cmp.l next_ptr(%pc), %d2
+    bcs.s 771f
+    moveq #1, %d3                           | the old one is the higher
+771: cmp.w %d1, %d3
+    bne.s 772f
+    move.w #1, (%a0)                        | ... and would be the left one (going right), or lower and the right one (going left)
+772:
+    .endif
     bsr.w pf_job_set                        | the screen scrolled to is drawn into next_ptr in the first frames of the wait
     moveq #0, %d0
     bsr.w scroll_wait                       | 14 frames: the enemies' update of this pass, drawn, then the hero alone
+    .ifdef STE_BLIT
+    bsr.w ste_hscroll_gate                  | (the STE: SCROLL_PX pixels every frame, the window blitted from the two playfields: src/steblit.s)
+    .else
     moveq #1, %d7                           | the step: 1 to 16
 2:  move.w %d7, %d0
     moveq #0, %d1
@@ -2621,6 +2667,7 @@ do_scroll:
     addq.w #1, %d7
     cmpi.w #17, %d7
     blt.s 2b
+    .endif
     | arrived: the new playfield is the one in next_ptr (the shifted old one is rubbish now)
     bsr.w swap_playfields
     lea cur_screen(%pc), %a0
@@ -2702,6 +2749,9 @@ do_vscroll:
     tst.w %d6
     bne.s 7f
     movea.l next_ptr(%pc), %a2
+    .ifdef STE_BLIT
+7:  bsr.w ste_vscroll_gate                  | (the STE: SCROLL_PX lines every frame, the hero carried the same way: src/steblit.s)
+    .else
 7:  bsr.w vs_step                         | (blit.s) the next 16 lines, and where he is drawn
     beq.s 12f
     lea view_src(%pc), %a0
@@ -2722,6 +2772,7 @@ do_vscroll:
     move.w %d4, (%a0)
     bsr.w present_swap
     bra.s 7b
+    .endif
 12: bsr.w swap_playfields                   | the new playfield is the one on show now
     lea pending_vtop(%pc), %a0
     move.w #-1, (%a0)
@@ -2731,6 +2782,13 @@ do_vscroll:
     bsr.w enemies_load
     movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5-%a6
     rts
+
+    .ifdef STE_BLIT
+ste_hscroll_gate:
+    STE_GATE ste_hscroll
+ste_vscroll_gate:
+    STE_GATE ste_vscroll
+    .endif
 
 | d0 = the screen scrolled to: its block ids into pf_job (what the Mattock broke in it put back first); sw_chunk draws it into next_ptr in the
 | first frames of the scroll's wait (drawn at once it took 673,000 cycles, four frames, three of them late). Clobbers d0, a0, a5.
@@ -2829,6 +2887,9 @@ scroll_copy_half:
 | d0 = 0: the top half of the window (100 lines), 1: the bottom half: copied from view_src (the window's first line in the playfield, or
 | in two playfields one after the other while scrolling up and down) to the screen a4. The margins (the HUD) are not touched.
 copy_window_half:
+    .ifdef STE_BLIT
+    STE_GATE ste_window_half                | (the STE: the blitter copies it, src/steblit.s)
+    .else
     movem.l %d0-%d1/%a0-%a1, -(%sp)
     movea.l view_src(%pc), %a0
     lea WIN_TOP*STRIDE+LEFT_BYTES(%a4), %a1
@@ -2844,6 +2905,7 @@ copy_window_half:
     dbra %d1, 2b
     movem.l (%sp)+, %d0-%d1/%a0-%a1
     rts
+    .endif
 
 | d0 = the step (1-16): the hero where the picture has moved him to (he stays where he was in the world and the picture moves under
 | him: x = 261 - 16 m for a scroll to the right and 16 m - 20 to the left: where the ROM's sprites are in the pictures it shows, found from jsnes), in the next walk frame.
@@ -3783,8 +3845,14 @@ copy_two:
     .ifdef MEM1M
     .include "machine.s"                    | (the 1 MB and STE builds: the start-up's checks and the data in memory; also in .text.late)
     .endif
+    .ifdef HERO_SHIFT
+    .include "heroshift.s"                  | (the 1 MB ST build: the hero's images shifted in advance; .text.late, behind machine.s)
+    .endif
     .ifdef STE
     .include "ste.s"                        | (the STE's fade: .text.late, behind machine.s)
+    .ifdef STE_BLIT
+    .include "steblit.s"                    | (the STE's blitter: a section of its own behind all the tables, .text.ste)
+    .endif
     .endif
     .ifdef STE
     .include "stepad.s"                     | (the STE build: the Jaguar pads; also in .text.late, last)

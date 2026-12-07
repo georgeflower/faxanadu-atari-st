@@ -2113,6 +2113,10 @@ npc_draw:
     add.w %d5, %d0
     move.w %d0, (%a2)
     move.w %d7, -(%sp)
+    .ifdef STE_BLIT
+    bsr.s ste_npc_gate                      | (the STE: the pose as one picture with the blitter, src/steblit.s; Z set: drawn)
+    beq.s 7f
+    .endif
 5:  move.w (%a5)+, %d0
     cmpi.w #NPC_END, %d0
     beq.s 7f
@@ -2145,6 +2149,10 @@ npc_draw:
     blt.w 1b
     movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5-%a6
     rts
+    .ifdef STE_BLIT
+ste_npc_gate:
+    STE_GATE ste_npc_tiles
+    .endif
 
 | Player_CheckHandlePressUpOnNPC and Player_HandleTouchNPC: the hero's box against each person's (bounds from the kind: left, top, width, height; the trigger's are
 | 0, 0, 16, 192): (hero x + 11 - (x + left)) < width + 11 and (hero y + 27 - (y + top)) < height + 27, unsigned. Up alone and newly pressed runs the person's script

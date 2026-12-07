@@ -33,15 +33,24 @@ BUILD_NUMBER := $(shell printf '%03d' $$(git rev-list --count HEAD))
 # MACHINE: the machine the build is for (AGENTS.md 5l). st512 (the default) is the 520 STFM with 512 KB; st1m an ST with 1 MB (MEM1M: every data file is read
 # into memory at start-up, no disk access after that but the save), its disk Fax###M.st; ste an STE with 1 MB and the blitter (STE, which implies MEM1M),
 # Fax###E.st. With NTSC=1 they are Fax###MN.st and Fax###EN.st. The program checks at start-up that it has the machine and the memory it needs.
+# st1m also has HERO_SHIFT: the hero's images are kept shifted for each pixel offset in the memory that is left (src/heroshift.s); not on the STE, which
+# draws with its blitter.
 MACHINE ?= st512
 ifeq ($(MACHINE),st512)
 MACHINE_DEFS :=
 MACHINE_TAG :=
 else ifeq ($(MACHINE),st1m)
-MACHINE_DEFS := --defsym MEM1M=1
+MACHINE_DEFS := --defsym MEM1M=1 --defsym HERO_SHIFT=1
 MACHINE_TAG := M
 else ifeq ($(MACHINE),ste)
-MACHINE_DEFS := --defsym STE=1
+# The STE's sprite cache (src/steblit.s) is STE_POOL bytes behind the store. SCROLL_PX: the pixels (and lines) a frame of the scroll between screens:
+# 4 (the NES's: 64 frames to the side), 2 or 1.
+STE_POOL := 16384
+SCROLL_PX ?= 4
+ifeq ($(filter $(SCROLL_PX),1 2 4),)
+$(error SCROLL_PX=$(SCROLL_PX): 4 (the default), 2 or 1)
+endif
+MACHINE_DEFS := --defsym STE=1 --defsym STE_POOL_BYTES=$(STE_POOL) --defsym SCROLL_PX=$(SCROLL_PX)
 MACHINE_TAG := E
 STE_ASSETS := --ste
 else
@@ -180,7 +189,7 @@ VIEWER_PRG := $(BUILD_DIR)/VIEWER.PRG
 SOUND_ARGS = --record $(SOUND_REQUIRE) --rom $(ROM_FILE) --rec $(SOUND_REC) --clock $(MUSIC_CLOCK) --out $(GENERATED)/sound.bin
 # MEM1M (MACHINE=st1m, ste): the room for the data files the start-up reads into memory (src/machine.s, store_load): every .DAT but TOWN.DAT (read once
 # into TOS's screen memory as in every build), 18 bytes of name and length and the file (made even) each, and a 0 at the end.
-STORE_BYTES = for f in $(GENERATED)/*.DAT; do case $$f in */TOWN.DAT) ;; *) wc -c < $$f ;; esac; done | awk '{ s += 18 + $$1 + $$1 % 2 } END { print s + 2 }'
+STORE_BYTES = for f in $(GENERATED)/*.DAT; do case $$f in */TOWN.DAT) ;; *) wc -c < $$f ;; esac; done | awk '{ s += 18 + $$1 + $$1 % 2 } END { print s + 2 + $(or $(STE_POOL),0) }'
 sound:
 	$(PYTHON) $(TOOLS_DIR)/build_sound.py $(SOUND_ARGS)
 viewer:

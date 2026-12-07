@@ -57,8 +57,17 @@ hero_draw_part:
     move.w (%a5,%d0.w), %d0
     adda.w %d0, %a5
     movea.l %a5, %a6
+    .ifdef STE_BLIT
+    bsr.w ste_hero_tiles                    | (the STE: the part as one picture with the blitter, src/steblit.s; Z set: drawn)
+    beq.s 9f
+    .endif
     movea.l en_nm(%pc), %a3                 | (en_blit's table of inverted masks, from enemies_load)
     moveq #-1, %d6                          | (en_blit's constants are not made yet)
+    .ifdef HERO_SHIFT                       | (the 1 MB ST build: a part that is whole and in front is drawn from images shifted in advance, src/heroshift.s)
+    move.w hero_dead(%pc), %d2
+    or.w behind_v(%pc), %d2
+    beq.w hs_part
+    .endif
 1:  move.w (%a6)+, %d0
     bmi.s 9f
     add.w hero_x(%pc), %d0
@@ -131,6 +140,9 @@ hero_sync:
     btst #0, %d7
     beq.s 42f
     bsr.w hero_build_images
+    .ifdef HERO_SHIFT
+    bsr.w hs_flush                          | (src/heroshift.s: the shifted images are of the old ones)
+    .endif
 42: btst #1, %d7
     beq.w 9f
     movea.l hero_blob(%pc), %a2

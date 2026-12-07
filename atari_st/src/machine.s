@@ -14,6 +14,9 @@
     .ifndef STORE_BYTES
     .equ STORE_BYTES, 2
     .endif
+    .ifndef STE_POOL_BYTES                  | (the STE build: the last bytes of the store's room are the sprite cache of src/steblit.s; the Makefile adds them to STORE_BYTES)
+    .equ STE_POOL_BYTES, 0
+    .endif
 
     .section .text.late,"ax"
     .even
@@ -88,7 +91,7 @@ store_load:
     lea store_base(%pc), %a0
     move.l %a4, (%a0)
     movea.l %a4, %a5
-    adda.l #STORE_BYTES-2, %a5              | a5 = the end of the room for records (the 0 at the end comes behind it)
+    adda.l #STORE_BYTES-STE_POOL_BYTES-2, %a5 | a5 = the end of the room for records (the 0 at the end comes behind it)
     clr.b (%a4)
     move.w #0x2F, -(%sp)
     trap #1                                 | Fgetdta: given back at the end
@@ -237,6 +240,7 @@ store_package:
     bsr.w unpack
     movea.l pkg_buf(%a6), %a0
     bsr.w pkg_attach
+    WATER_BASE                              | (pkg_attach's behind_expand does not keep a6: without this a zero long went into the package, a crash in rooms whose package makes masks)
     clr.l pkg_result(%a6)
     moveq #1, %d0                           | Z clear
 9:  movem.l (%sp)+, %d0/%a0-%a1/%a6

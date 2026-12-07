@@ -49,6 +49,8 @@ def check_displacements(listing: Path, symbols: dict[str, int], text_base: str =
         base["text.early"] = symbols.get("early_base", symbols.get("early_start"))
     if "late_base" in symbols:                                  # src/blit.s: code behind all the rest (link.ld)
         base["text.late"] = symbols["late_base"]
+    if "ste_base" in symbols:                                   # src/steblit.s: the STE build's blitter code, behind the tables (link.ld)
+        base["text.ste"] = symbols["ste_base"]
     section = "text"
     failures: list[str] = []
     checked = 0
@@ -57,7 +59,7 @@ def check_displacements(listing: Path, symbols: dict[str, int], text_base: str =
         found = SECTION.match(line)
         if found:
             name = (found.group(1) or found.group(2) or found.group(3)).lstrip(".")
-            section = name if name in ("text", "data", "bss", "rodata", "text.late", "text.early") else "other"
+            section = name if name in ("text", "data", "bss", "rodata", "text.late", "text.early", "text.ste") else "other"
             continue
         match = LISTING.match(line)
         if not match or section not in base:

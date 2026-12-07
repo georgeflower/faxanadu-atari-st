@@ -33,6 +33,7 @@ UP, RIGHT, FIRE = 1, 8, 0x80
 # colours on): the package from memory, unpacked and attached, and the drawing (these builds have no FLOW, so no fade). The 512 KB build takes 40 and
 # 68 in the same scenes with Hatari's hard drive, whose reads cost no time; on a floppy the reads are seconds.
 DOOR_VBLS = {"building": 38, "area": 66}
+DOOR_VBLS_STE = {"building": 38, "area": 67}      # (the STE: a VBL more into another area since the blitter, src/steblit.s: the package's work ends just behind a VBL)
 
 
 def build_number() -> str:
@@ -67,9 +68,12 @@ class MachineMakeTests(unittest.TestCase):
         st1m = self.dry("MACHINE=st1m").stdout
         self.assertIn("--defsym MEM1M=1", st1m)
         self.assertIn("--defsym STORE_BYTES=", st1m)
+        self.assertIn("--defsym HERO_SHIFT=1", st1m)               # (the hero's images shifted in advance: the 1 MB ST only, src/heroshift.s)
+        self.assertNotIn("HERO_SHIFT", plain)
         ste = self.dry("MACHINE=ste").stdout
         self.assertIn("--defsym STE=1", ste)                       # (STE implies MEM1M in src/viewer.s)
         self.assertIn("--defsym STORE_BYTES=", ste)
+        self.assertNotIn("HERO_SHIFT", ste)
 
     def test_an_unknown_machine_stops_the_build(self) -> None:
         result = self.dry("MACHINE=falcon")
@@ -183,7 +187,7 @@ class MachineDoorTests(unittest.TestCase):
         self.assertEqual(len(palettes), 121)
         black = next(i for i, p in enumerate(palettes) if not any(p))
         shown = next(i for i, p in enumerate(palettes) if i > black and any(p[:15]))
-        self.assertEqual(shown, DOOR_VBLS[scene], f"the new screen {shown} VBLs after the push (black from {black})")
+        self.assertEqual(shown, (DOOR_VBLS_STE if machine == "ste" else DOOR_VBLS)[scene], f"the new screen {shown} VBLs after the push (black from {black})")
 
     def test_a_door_into_a_building_reads_nothing_from_the_disk(self) -> None:
         for machine in ("st1m", "ste"):
