@@ -13,6 +13,7 @@ The models' pictures in the STE's colours (tests/test_ste.py's way) are compared
 from __future__ import annotations
 
 import collections
+import dataclasses
 import os
 import shutil
 import sys
@@ -151,7 +152,7 @@ class BlitterPictureTests(unittest.TestCase):
         self.same_pictures(self.scene(1, 21, "64,144,0,255,0,0,1", "--defsym MAGIC=0"), pokes, 325, 365, "shots_blit_boss", least=10, drawn=40, still=True)
 
 
-def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50) -> dict:
+def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50, gear: str = "0,255,0") -> dict:
     """A scroll between screens in an STE build with SCROLL_PX=px, every VBL captured. To the side (`right`, `left`: Eolis screen 1, as test_viewer's
     scroll_test): each picture is the two screens side by side at the offset the program reports (`pending_offset`) with the hero at the ROM's place (where
     he ran off + 20 - offset to the right, offset - 20 to the left) in the ROM's walk frame (it changes every 4 pixels); `up`, `down` (Trunk 3 and 4, as
@@ -168,12 +169,12 @@ def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50) -> dict
     captures = list(range(598, 600 + 24 + frames + 12))
     if side:
         right = way == "right"
-        args = ["VIEWER_DEFS=--defsym NO_ENEMIES=1", f"SCROLL_PX={px}"]
+        args = ["VIEWER_DEFS=--defsym NO_ENEMIES=1", f"SCROLL_PX={px}", f"HERO=144,144,{gear},0,1"] + (["NTSC=1"] if hz == 60 else [])      # (60 Hz: the NTSC build, the USA ROM: the same pictures)
         pokes = [(599, "w:hero_x", 0xF1 if right else 0), (599, "joy", 8 if right else 4), (602, "joy", 0)]
     else:
         down = way == "down"
         start, target = (4, 3) if down else (3, 4)
-        args = ["AREA=1", f"SCREEN={start}", f"CAMERA={8 if down else 0}", f"HERO=144,{192 if down else 0},0,255,0,0,1", "VIEWER_DEFS=--defsym NO_PHYSICS=1", f"SCROLL_PX={px}"]
+        args = ["AREA=1", f"SCREEN={start}", f"CAMERA={8 if down else 0}", f"HERO=144,{192 if down else 0},0,255,0,0,1", "VIEWER_DEFS=--defsym NO_PHYSICS=1", f"SCROLL_PX={px}"] + (["NTSC=1"] if hz == 60 else [])
         pokes = [(599, "joy", 2 if down else 1), (602, "joy", 0)]
     import test_cycles as tc
     import test_viewer as tv
@@ -192,6 +193,8 @@ def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50) -> dict
     if side:
         left, right_screen = fm.neighbours(rom, fm.area(rom, 0), 1)[:2]
         target = right_screen if right else left
+        pal = fm.area(rom, 0).palette_index
+        plan = sc.plan_for_set(rom, pal)
     sc.set_ste(True)                                                    # (the models' pictures in the STE's colours: the slots of a set can differ from the ST's)
     for i, shot in enumerate(shots):
         if i + 1 < len(shots):                                           # the playfield of the screen on show is not drawn into before the next VBL
@@ -206,10 +209,11 @@ def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50) -> dict
                 continue
             seen.append(offset)
             x = (shot.at("scroll_x0") + 20 - offset) if right else offset - 20
-            hero = sc.Hero(x, 144, 0, 255, 0, 1 - (offset >> 2 & 1), right)
+            hero = sc.Hero(x, 144, *(int(v) for v in gear.split(",")), 1 - (offset >> 2 & 1), right)
             expected = sc.expected_scroll_screen(rom, 0, 1, target, offset, right, 0, hero=hero)
-            whole = 16 <= x <= 224                                       # (near the edges the port cuts him by tiles, the model by pixels: his lines are left out there, as in test_viewer)
-            wrong = [(px_, y) for y in range(200) for px_ in range(320) if shot.rows[y][px_] != expected[y][px_] and (whole or not 112 <= y < 168)]
+            whole = 16 <= x <= 224                                       # (the port cuts him at the window's edges pixel by pixel; the model wraps an x past 255 round to the left
+            his = set() if whole else {line + sc.SPRITE_DY for (_, line) in sc.hero_layer(rom, hero._replace(x=128) if hasattr(hero, '_replace') else dataclasses.replace(hero, x=128), pal, plan)}      # edge, as the ROM's bytes do: there his lines, which his x does not change, are left out)
+            wrong = [(px_, y) for y in range(200) for px_ in range(320) if shot.rows[y][px_] != expected[y][px_] and y not in his]
         else:
             top = shot.at("pending_vtop")
             if top == -1:
@@ -235,18 +239,18 @@ class ScrollTests(unittest.TestCase):
     """The STE's scroll between screens (ste_hscroll, ste_vscroll): SCROLL_PX pixels or lines in every frame, every frame's picture the model's, no late
     frame, no screen on show drawn into, and the end state the ST builds'."""
 
-    def side(self, way: str, px: int) -> None:
-        result = scroll_check(way, px)
+    def side(self, way: str, px: int, hz: int = 50, gear: str = "0,255,0") -> None:
+        result = scroll_check(way, px, hz=hz, gear=gear)
         steps = list(range(px, 257, px))
         self.assertEqual(result["bad"][:3], [], "pictures that differ from the model (VBL, offset, pixels)")
         self.assertEqual([o for i, o in enumerate(result["seen"]) if i == 0 or o != result["seen"][i - 1]], steps, "every step, in order")
-        self.assertLessEqual(len(result["seen"]), len(steps) + 4, "a frame a step (the last picture stays while the other screen is made)")
+        self.assertEqual(len(result["seen"]), len(steps), "a step every VBL: 256 / SCROLL_PX VBLs, at 50 and at 60 Hz")
         self.assertEqual(result["late"], 0)
         self.assertEqual(result["drawn_into"], [])
         self.assertEqual(result["end"], (True, 0, -1, 1 if way == "right" else 240, 144, 0))
 
-    def updown(self, way: str, px: int) -> None:
-        result = scroll_check(way, px)
+    def updown(self, way: str, px: int, hz: int = 50) -> None:
+        result = scroll_check(way, px, hz=hz)
         steps = list(range(8 + px, 209, px)) if way == "down" else list(range(208 - px, 7, -px))
         self.assertEqual(result["bad"][:3], [], "pictures that differ from the model (VBL, line, pixels)")
         self.assertEqual([o for i, o in enumerate(result["seen"]) if i == 0 or o != result["seen"][i - 1]], steps, "every step, in order")
@@ -266,6 +270,17 @@ class ScrollTests(unittest.TestCase):
     def test_to_the_left_1_pixel_a_frame(self) -> None:
         self.side("left", 1)
 
+    @unittest.skipUnless((ROOT.parent / "ext" / "Faxanadu_USA.nes").is_file(), "needs the USA ROM (ext/Faxanadu_USA.nes)")
+    def test_at_60_hz_every_vbl_is_a_step_in_the_ntsc_build(self) -> None:
+        """A frame of 60 Hz is 133,600 cycles: the scroll's frame is about 124,000 (the hero's walk frames are pieces of the playfields; the seam's word is
+        in the old playfield's dead column). With a shield, armour and the long sword, both ways."""
+        self.side("right", 4, hz=60, gear="2,2,3")
+        self.side("left", 4, hz=60, gear="2,2,3")
+
+    def test_up_and_down_at_60_hz(self) -> None:
+        self.updown("up", 4, hz=60)
+        self.updown("down", 4, hz=60)
+
     def test_up_and_down_4_lines_a_frame(self) -> None:
         self.updown("up", 4)
         self.updown("down", 4)
@@ -278,7 +293,7 @@ class ScrollTests(unittest.TestCase):
 class CycleTests(unittest.TestCase):
     """The STE's cycle budget (tools/profile_scene.py: Hatari's profiler counts the blitter's bus time with the instruction that started it, so the busy
     cycles of a VBL hold it): Mist 64, a boss's room and the scroll have no late frame at 50 Hz (a frame is 160,256 cycles); at 60 Hz (133,600) the scenes
-    have none either, and the scroll's frames, which need about 138,500 when the picture is not on a 16-pixel step, come late there: at most three in four."""
+    have none either, nor has the scroll (about 124,000 cycles a frame)."""
 
     def frames(self, make_args: list[str], start: int, end: int, pokes: list, name: str, hz: int) -> tuple[list[int], int]:
         import profile_scene as ps
@@ -295,7 +310,11 @@ class CycleTests(unittest.TestCase):
                 del os.environ["FAX_MACHINE"]
             else:
                 os.environ["FAX_MACHINE"] = old
-        return [p["total"] - ps.waited(p["routines"]) for p in pieces], late[-1] - late[0]
+        def busy(r: dict, total: int) -> int:
+            # (Hatari's profiler sometimes puts present_swap's wait for the VBL into present_swap's own time instead of wait_shown's: its own work is
+            # about 130 cycles, so what is over 200 there is the wait; such a frame looked a whole frame long though its work was like the others')
+            return total - ps.waited(r) - max(r.get("present_swap", [0, 0, 0])[2] - 200, 0)
+        return [busy(p["routines"], p["total"]) for p in pieces], late[-1] - late[0]
 
     MIST64 = ["ALL=1", "AREA=2", "SCREEN=64", "HERO=64,144,0,255,0,0,1", "WORLD=1", "HUD=80,80,0,0,0"]
     BOSS = ["ALL=1", "AREA=2", "SCREEN=51", "HERO=40,128,2,2,3,0,1", "WORLD=1", "HUD=80,80,0,0,0"]
@@ -314,13 +333,14 @@ class CycleTests(unittest.TestCase):
                 self.assertEqual(late, 0)
                 self.assertLess(max(busy), limit * 160_256, sorted(busy)[-5:])
 
-    def test_the_scenes_have_no_late_frame_at_60_hz_and_the_scroll_at_most_three_in_four(self) -> None:
+    def test_no_late_frame_at_60_hz(self) -> None:
         for name, args, window, pokes in (("mist64", self.MIST64, (430, 480), []), ("boss", self.BOSS, (430, 480), [(250, "hero_invinc", 30000)])):
             with self.subTest(scene=name):
                 busy, late = self.frames(args, *window, pokes, f"shots_blit_cycles60_{name}", 60)
                 self.assertEqual(late, 0, sorted(busy)[-5:])
         busy, late = self.frames(self.SCROLL, 620, 700, self.SCROLL_POKES, "shots_blit_cycles60_scroll", 60)
-        self.assertLessEqual(late, 0.45 * 80, "the scroll's late frames in 80 VBLs")
+        self.assertEqual(late, 0, sorted(busy)[-5:])
+        self.assertLess(max(busy), 128_000, sorted(busy)[-5:])
 
 
 @unittest.skipUnless(_needs_hatari(), "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS)")

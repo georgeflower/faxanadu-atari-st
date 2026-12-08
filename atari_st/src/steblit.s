@@ -257,14 +257,43 @@ ste_window:
 ste_hscroll:
     STE_IMAGE %a6
     moveq #SCROLL_PX, %d7
-1:  move.w %d7, %d0
-    bsr.s ste_hwindow
-    lea hero_x(%a6), %a0
+1:  move.w %d7, %d6
+    lsr.w #2, %d6
+    not.w %d6
+    andi.w #1, %d6                          | the walk frame at this offset
+    lea ste_sb(%pc), %a3
+    clr.w SB_MERGE(%a3)
+    cmpi.w #16, %d7
+    bcs.s 12f
+    move.w #1, SB_MERGE(%a3)                | from 16 pixels on a column of the old playfield is out of sight: the seam's word lies there (ste_seam)
+12: tst.w SB_OK(%a3)
+    beq.s 14f
+    cmp.w SB_LAST(%a3), %d6
+    beq.s 13f
+    move.w %d6, SB_LAST(%a3)                | the hero's other picture into the playfield (ste_scroll_prep): the window's blit carries him
+    move.w %d6, %d0
+    addq.w #1, %d0
+    moveq #0, %d1
+    bsr.w ste_box
+    lea ste_sb(%pc), %a3
+    tst.w SB_MERGE(%a3)
+    beq.s 14f
+    cmpi.w #16, %d7
+    beq.s 14f
+    move.w SB_L0(%a3), %d0                  | and the seam's column again in his lines
+    move.w SB_NL(%a3), %d3
+    bsr.w ste_seam
+13:
+14: cmpi.w #16, %d7
+    bne.s 15f
+    move.w camera(%a6), %d0
+    move.w #WINDOW_LINES, %d3
+    bsr.w ste_seam                          | the seam's column, once
+15: move.w %d6, -(%sp)
     move.w %d7, %d0
-    lsr.w #2, %d0
-    not.w %d0
-    andi.w #1, %d0
-    move.w %d0, 6(%a0)                      | hero_frame
+    bsr.w ste_hwindow
+    lea hero_x(%a6), %a0
+    move.w (%sp)+, 6(%a0)                   | hero_frame
     move.w %d7, %d0
     tst.w scroll_dir(%a6)
     beq.s 2f
@@ -278,22 +307,359 @@ ste_hscroll:
     move.w %d0, (%a0)
     clr.w 4(%a0)
 3:  move.w %d7, -(%sp)
-    jsr draw_hero(%a6)
-    move.w (%sp), pending_offset(%a6)
+    move.w ste_sb+SB_OK(%pc), %d0
+    bne.s 4f
+    jsr draw_hero(%a6)                      | (no pictures of him were made: drawn over the window)
+4:  move.w (%sp), pending_offset(%a6)
     jsr present_swap(%a6)
     STE_IMAGE %a6
     move.w (%sp)+, %d7
     addq.w #SCROLL_PX, %d7
     cmpi.w #256, %d7
-    ble.s 1b
+    ble.w 1b
+    lea ste_sb(%pc), %a3
+    tst.w SB_OK(%a3)
+    beq.s 5f
+    clr.w SB_OK(%a3)
+    moveq #0, %d0                           | the playfield without him again
+    moveq #0, %d1
+    bsr.w ste_box
+5:  lea ste_sb(%pc), %a3
+    move.l SB_SPOT(%a3), %d0
+    beq.s 6f
+    movea.l %d0, %a0
+    move.l SB_SAVE(%a3), (%a0)+             | the 8 bytes the seam's column wrote over at a playfield's end
+    move.l SB_SAVE+4(%a3), (%a0)
+    clr.l SB_SPOT(%a3)
+6:  rts
+
+| The hero in the sideways scroll. He stays where he is in the world while the picture moves, so in the two playfields side by side he does not
+| move at all: his two walk frames are made once, as the pieces of the playfields with him on them, and the frame that is due is copied into the
+| playfields (a plain copy of 3 to 5 groups); the window's blit then brings him to the screen with the picture, cut at the window's edges pixel by
+| pixel as the NES's sprites are. (Drawn over the window in every frame he cost 15,500 cycles and the scroll did not fit a frame of 60 Hz.)
+| Called by scroll_wait (viewer.s) in two of the wait's last frames, which are idle, with a4 = the screen not on show (the scroll's first step draws
+| all of it again): d0 = 1, his box (both walk frames drawn there once: that is where the cache gets their pictures) and the piece of the playfields
+| under it kept; d0 = 2, he is drawn at a place 144 pixels into the scroll, where the playfields' groups are the screen's, over that piece, once in each
+| walk frame, and each time the piece is kept. (Both in one frame took about 133,000 cycles with a shield and a sword: a whole frame of 60 Hz.) The pieces are in the sprite cache's room, from its end down (the
+| cache has no other use during a scroll); when they do not fit, he is drawn over the window in every frame as before. A sprite's halves are not
+| drawn behind the background in the scroll (the test for it would be made at the place he is drawn at here). Keeps every register.
+    .equ SB_OK, 0                           | the pieces are made
+    .equ SB_LAST, 2                         | the walk frame that is in the playfields (-1: none)
+    .equ SB_SG, 4                           | the piece's first group in the two playfields side by side (0 to 31)
+    .equ SB_NG, 6                           | its groups
+    .equ SB_L0, 8                           | its first line in the playfield
+    .equ SB_NL, 10                          | its lines
+    .equ SB_SIZE, 12                        | the bytes of a piece (a long)
+    .equ SB_BUF, 16                         | the three pieces: without him, with him in walk frame 0, in frame 1
+    .equ SB_SPOT, 20                        | where the seam's column can write over 8 bytes behind (or before) a playfield, 0: not saved
+    .equ SB_SAVE, 24                        | those 8 bytes
+    .equ SB_MERGE, 32                       | this step's window has the seam's word in the old playfield's dead column
+    .equ SB_SEAM, 34                        | ste_hwindow: the seam's word has a blit of its own
+    .equ SB_RN, 36                          | the right playfield's words
+    .equ SB_RDST, 38                        | and where they go in the window's line
+    .equ SB_G0, 40                          | (ste_scroll_prep) the piece on the screen: its first group and line
+    .equ SB_Y0, 42
+    .equ SB_READY, 44                       | the first half of ste_scroll_prep is done
+ste_sb:
+    .space 46
+    .equ PREP_AT, 144                       | the offset he is drawn at for the pieces: a multiple of 16, and he is well inside the window
+
+ste_scroll_prep:
+    movem.l %d0-%d7/%a0-%a6, -(%sp)
+    STE_IMAGE %a6
+    lea ste_sb(%pc), %a3
+    cmpi.w #1, %d0
+    beq.s 0f
+    tst.w SB_READY(%a3)
+    beq.w 20f                               | (the first half found no room or no box: nothing to do)
+    clr.w SB_READY(%a3)
+    bsr.w ste_prep_place
+    moveq #0, %d6
+    bra.w 11f
+0:  clr.w SB_OK(%a3)
+    clr.w SB_READY(%a3)
+    move.w #-1, SB_LAST(%a3)
+    bsr.w ste_sides                         | a0 = the left playfield, a1 = the right one
+    lea -8(%a1), %a2                        | going left the seam's column is written from the line before the window's first
+    tst.w scroll_dir(%a6)
+    beq.s 1f
+    movea.l %a1, %a2                        | going right to the line behind its last: 8 bytes that can be the other playfield's
+1:  move.l %a2, SB_SPOT(%a3)
+    move.l (%a2)+, SB_SAVE(%a3)
+    move.l (%a2), SB_SAVE+4(%a3)
+    bsr.w ste_prep_place
+    jsr draw_hero(%a6)                      | once in each frame for his box (and the cache has his pictures)
+    bsr.w ste_slot
+    movem.w (%a0), %d4-%d7                  | x0, x1, y0, y1
+    lea hero_x(%a6), %a0
+    move.w #1, 6(%a0)
+    jsr draw_hero(%a6)
+    bsr.w ste_slot
+    movem.w (%a0), %d0-%d3
+    cmp.w %d0, %d4
+    ble.s 3f
+    move.w %d0, %d4
+3:  cmp.w %d1, %d5
+    bge.s 4f
+    move.w %d1, %d5
+4:  cmp.w %d2, %d6
+    ble.s 5f
+    move.w %d2, %d6
+5:  cmp.w %d3, %d7
+    bge.s 6f
+    move.w %d3, %d7
+6:  tst.w %d6
+    bpl.s 7f
+    moveq #0, %d6
+7:  cmpi.w #SCREEN_LINES, %d7
+    ble.s 8f
+    move.w #SCREEN_LINES, %d7
+8:  sub.w %d6, %d7                          | lines
+    ble.w 19f
+    cmpi.w #LEFT_BYTES*2, %d4
+    blt.w 19f                               | (he is in the window there by design)
+    cmpi.w #288, %d5
+    bgt.w 19f
+    lsr.w #4, %d4                           | the first group on the screen
+    subq.w #1, %d5
+    lsr.w #4, %d5
+    sub.w %d4, %d5
+    addq.w #1, %d5                          | groups
+    lea ste_sb(%pc), %a3
+    move.w %d4, SB_G0(%a3)
+    move.w %d6, SB_Y0(%a3)
+    move.w %d5, SB_NG(%a3)
+    move.w %d7, SB_NL(%a3)
+    add.w camera(%a6), %d6
+    move.w %d6, SB_L0(%a3)
+    addq.w #(256-PREP_AT)/16-2, %d4         | the group in the two playfields: going left the window starts at pixel 256 - PREP_AT of them
+    tst.w scroll_dir(%a6)
+    beq.s 9f
+    addq.w #(2*PREP_AT-256)/16, %d4         | going right at PREP_AT
+9:  move.w %d4, SB_SG(%a3)
+    lsl.w #3, %d5
+    mulu.w %d7, %d5                         | the bytes of a piece
+    move.l %d5, SB_SIZE(%a3)
+    move.l %d5, %d0
+    add.l %d0, %d0
+    add.l %d5, %d0
+    cmpi.l #8000, %d0
+    bhi.w 19f
+    move.l ste_pool(%pc), %d1
+    beq.w 19f
+    addi.l #STE_ROOM, %d1
+    sub.l %d0, %d1                          | the pieces: the last bytes of the cache's entries
+    move.l %d1, SB_BUF(%a3)
+    cmp.l ste_free(%pc), %d1
+    bcc.s 10f
+    bsr.w ste_flush                         | (the cache is in the way: emptied)
+    lea ste_sb(%pc), %a3
+10: moveq #0, %d0                           | the piece of the playfields as it is
+    moveq #1, %d1
+    bsr.w ste_box
+    lea ste_sb(%pc), %a3
+    move.w #1, SB_READY(%a3)
+    bra.s 19f
+11: moveq #0, %d0                           | onto the screen, him over it, and that kept
+    moveq #0, %d1
+    bsr.w ste_box_screen
+    lea hero_x(%a6), %a0
+    move.w %d6, 6(%a0)
+    jsr draw_hero(%a6)
+    move.w %d6, %d0
+    addq.w #1, %d0
+    moveq #1, %d1
+    bsr.w ste_box_screen
+    addq.w #1, %d6
+    cmpi.w #2, %d6
+    bne.s 11b
+    lea ste_sb(%pc), %a3
+    move.l SB_BUF(%a3), %d0
+    cmp.l ste_free(%pc), %d0
+    bcs.s 19f                               | (the cache grew into them: not used)
+    move.w #1, SB_OK(%a3)
+19: movea.l pkg_ptr+PKG_BEHIND(%a6), %a1
+    move.w (%sp)+, (%a1)
+    lea hero_x(%a6), %a0
+    move.w (%sp)+, 6(%a0)
+    move.w (%sp)+, 4(%a0)
+    move.w (%sp)+, (%a0)
+20: movem.l (%sp)+, %d0-%d7/%a0-%a6
     rts
+
+| (ste_scroll_prep) His place and frame and the package's word of the blocks he can be behind are kept on the stack under the return address (19:
+| puts them back), and he is put where the pieces are made: PREP_AT pixels into the scroll, walk frame 0, behind nothing. Clobbers d0-d1, a0-a1.
+ste_prep_place:
+    move.l (%sp)+, %d1                      | (the return address)
+    lea hero_x(%a6), %a0
+    move.w (%a0), -(%sp)
+    move.w 4(%a0), -(%sp)
+    move.w 6(%a0), -(%sp)
+    movea.l pkg_ptr+PKG_BEHIND(%a6), %a1
+    move.w (%a1), -(%sp)
+    clr.w (%a1)                             | (behind_set finds no block to be behind)
+    move.l %d1, -(%sp)
+    move.w #PREP_AT-20, %d0
+    moveq #0, %d1
+    tst.w scroll_dir(%a6)
+    beq.s 1f
+    move.w scroll_x0(%a6), %d0
+    addi.w #20-PREP_AT, %d0
+    moveq #1, %d1
+1:  move.w %d0, (%a0)
+    move.w %d1, 4(%a0)
+    clr.w 6(%a0)
+    rts
+
+| a0 = the hero's box in the slot of the screen being drawn into (rect_slots).
+ste_slot:
+    lea rect_slots(%a6), %a0
+    move.w slot_index(%a6), %d0
+    lsl.w #4, %d0
+    adda.w %d0, %a0
+    rts
+
+| a0 = the left one of the two playfields of a sideways scroll, a1 = the right one (the left one is the lower in memory: do_scroll sees to that).
+ste_sides:
+    movea.l pf_ptr(%a6), %a0
+    movea.l next_ptr(%a6), %a1
+    tst.w scroll_dir(%a6)
+    bne.s 1f
+    exg %a0, %a1
+1:  rts
+
+| A plain copy of a rectangle of whole words: a0 = from, a1 = to, d0 = the words of a line, d1 and d2 = the bytes from a line to the next there,
+| d3 = lines. Clobbers d0-d5, a5.
+ste_rc:
+    movea.w #BLT, %a5
+    bsr.w ste_copy_mode
+    move.l %a0, B_SRC(%a5)
+    move.l %a1, B_DST(%a5)
+    move.w %d0, B_XCNT(%a5)
+    move.w %d0, %d4
+    add.w %d4, %d4
+    subq.w #2, %d4
+    sub.w %d4, %d1
+    move.w %d1, B_SYINC(%a5)
+    sub.w %d4, %d2
+    move.w %d2, B_DYINC(%a5)
+    move.l #512, %d4
+    divu.w %d0, %d4                         | 512 words a piece
+    bra.w ste_run
+
+| The piece d0 (0 without him, 1 and 2 his walk frames) into the two playfields (d1 = 0), or out of them (d1 = 1). The piece can lie over both: its
+| groups up to the left playfield's last, then the right one's. Clobbers d0-d5, a0-a3, a5.
+ste_box:
+    lea ste_sb(%pc), %a3
+    movea.l SB_BUF(%a3), %a2
+    mulu.w SB_SIZE+2(%a3), %d0
+    adda.l %d0, %a2                         | the piece
+    move.w %d1, -(%sp)
+    moveq #16, %d0
+    sub.w SB_SG(%a3), %d0                   | its groups in the left playfield
+    bpl.s 1f
+    moveq #0, %d0
+1:  cmp.w SB_NG(%a3), %d0
+    ble.s 2f
+    move.w SB_NG(%a3), %d0
+2:  move.w %d0, -(%sp)                      | (sp) = the left one's groups, 2(sp) = the way
+    beq.s 4f
+    bsr.s ste_sides
+    move.w SB_SG(%a3), %d1
+    lsl.w #3, %d1
+    adda.w %d1, %a0
+    move.w SB_L0(%a3), %d1
+    mulu.w #PF_STRIDE, %d1
+    adda.l %d1, %a0                         | the playfield's place
+    movea.l %a0, %a1
+    movea.l %a2, %a0
+    lsl.w #2, %d0
+    bsr.s 8f
+4:  lea ste_sb(%pc), %a3
+    move.w SB_NG(%a3), %d0
+    sub.w (%sp), %d0                        | the groups in the right one
+    beq.s 6f
+    bsr.w ste_sides
+    move.w SB_SG(%a3), %d1
+    add.w (%sp), %d1
+    subi.w #16, %d1
+    lsl.w #3, %d1
+    adda.w %d1, %a1
+    move.w SB_L0(%a3), %d1
+    mulu.w #PF_STRIDE, %d1
+    adda.l %d1, %a1
+    move.w (%sp), %d1
+    lsl.w #3, %d1
+    lea (%a2,%d1.w), %a0
+    lsl.w #2, %d0
+    bsr.s 8f
+6:  addq.l #4, %sp
+    rts
+8:  move.w SB_NG(%a3), %d1                  | a0 = the piece's words, a1 = the playfield's, d0 = the words of a line
+    lsl.w #3, %d1
+    move.w #PF_STRIDE, %d2
+    move.w SB_NL(%a3), %d3
+    tst.w 4+2(%sp)
+    beq.w ste_rc
+    exg %a0, %a1
+    exg %d1, %d2
+    bra.w ste_rc
+
+| The piece d0 onto the screen a4 where ste_scroll_prep draws him (d1 = 0), or kept from there (d1 = 1). Clobbers d0-d5, a0-a3, a5.
+ste_box_screen:
+    lea ste_sb(%pc), %a3
+    movea.l SB_BUF(%a3), %a0
+    mulu.w SB_SIZE+2(%a3), %d0
+    adda.l %d0, %a0
+    move.w SB_Y0(%a3), %d0
+    mulu.w #STRIDE, %d0
+    lea (%a4,%d0.l), %a1
+    move.w SB_G0(%a3), %d0
+    lsl.w #3, %d0
+    adda.w %d0, %a1
+    move.w %d1, -(%sp)
+    move.w SB_NG(%a3), %d0
+    move.w %d0, %d1
+    lsl.w #3, %d1
+    lsl.w #2, %d0
+    move.w #STRIDE, %d2
+    move.w SB_NL(%a3), %d3
+    tst.w (%sp)+
+    beq.w ste_rc
+    exg %a0, %a1
+    exg %d1, %d2
+    bra.w ste_rc
+
+| The seam's column for d3 lines from the playfield's line d0. The word of the window that has pixels of both playfields needs the left one's last
+| group and the right one's first; once the picture has moved 16 pixels the old playfield has a group that is out of sight for good, next to the
+| place the blitter reads on to: going right its group 0 in the next line takes the new one's group 0 of this line (the left playfield's words
+| then run on into it), going left its group 15 in the line before takes the new one's group 15 (the right playfield's words start from it). The
+| seam's word is then one of the left or the right playfield's blit: a word less read in every line and plane, and four blits less a frame.
+| Clobbers d0-d5, a0-a1, a5.
+ste_seam:
+    mulu.w #PF_STRIDE, %d0
+    bsr.w ste_sides
+    adda.l %d0, %a0
+    adda.l %d0, %a1
+    tst.w scroll_dir(%a6)
+    beq.s 1f
+    exg %a0, %a1                            | going right: from the right one's group 0 to the left one's, a line on
+    lea PF_STRIDE(%a1), %a1
+    bra.s 2f
+1:  lea 15*8(%a0), %a0                      | going left: from the left one's group 15 to the right one's, a line back
+    lea 15*8-PF_STRIDE(%a1), %a1
+2:  moveq #4, %d0
+    move.w #PF_STRIDE, %d1
+    move.w %d1, %d2
+    bra.w ste_rc
 
 | The window in the screen a4 with the picture moved d0 pixels (1 to 256): the old playfield (pf_ptr) and the new one (next_ptr) side by side from
 | the camera's line, the new one on the right when scroll_dir is 1. The line of the two starts at pixel s (d0, or 256 - d0 to the left); with s a
 | multiple of 16 the four planes of each part are one plain copy. Else each plane is three blits of whole words, the shift made by the skew with FXSR
 | (every word of the screen needs two of the source): the left playfield's words, the one word that has pixels of both (its two source words are the
-| left one's last and the right one's first: the source's x increment is the distance between them), and the right playfield's. No masks, so nothing of
-| the screen is read. Clobbers d0-d6, a0-a3, a5.
+| left one's last and the right one's first: the source's x increment is the distance between them), and the right playfield's. From 16 pixels on
+| (SB_MERGE) the word of both is in the old playfield's dead column (ste_seam), and it is the last word of the left one's blit (going right) or the
+| first of the right one's (going left): two blits a plane. No masks, so nothing of the screen is read. Clobbers d0-d6, a0-a3, a5.
 ste_hwindow:
     move.w camera(%a6), %d2
     mulu.w #PF_STRIDE, %d2
@@ -359,7 +725,24 @@ ste_hwindow:
     adda.w %d0, %a0                         | the left one's group m
     moveq #15, %d2
     sub.w %d6, %d2                          | its whole words on the screen: 15 - m
-    moveq #3, %d1
+    lea ste_sb(%pc), %a3
+    move.w #1, SB_SEAM(%a3)                 | the seam's word a blit of its own; then the right one's m words
+    move.w %d6, SB_RN(%a3)
+    move.w %d2, %d0
+    addq.w #1, %d0
+    lsl.w #3, %d0
+    move.w %d0, SB_RDST(%a3)
+    tst.w SB_MERGE(%a3)
+    beq.s 50f
+    clr.w SB_SEAM(%a3)                      | the seam's word is in the old playfield's dead column (ste_seam):
+    tst.w scroll_dir(%a6)
+    beq.s 49f
+    addq.w #1, %d2                          | going right the left one's blit goes a word further
+    bra.s 50f
+49: subq.l #8, %a1                          | going left the right one's starts a word earlier
+    addq.w #1, SB_RN(%a3)
+    subq.w #8, SB_RDST(%a3)
+50: moveq #3, %d1
 5:  tst.w %d2
     beq.s 6f
     move.w #8, B_SXINC(%a5)                 | the left one: 15 - m words from its groups m to 15
@@ -376,7 +759,9 @@ ste_hwindow:
     move.w #WINDOW_LINES, %d3
     moveq #40, %d4
     bsr.w ste_run
-6:  move.l %a1, %d0                         | the word of both: the left one's group 15, then the right one's group 0
+6:  move.w ste_sb+SB_SEAM(%pc), %d0
+    beq.w 61f
+    move.l %a1, %d0                         | the word of both: the left one's group 15, then the right one's group 0
     sub.l %a0, %d0
     move.w %d6, %d3
     lsl.w #3, %d3
@@ -398,11 +783,10 @@ ste_hwindow:
     move.w #WINDOW_LINES, %d3
     move.w %d3, %d4
     bsr.w ste_run
-    tst.w %d6
+61: move.w ste_sb+SB_RN(%pc), %d0
     beq.s 7f
-    move.w #8, B_SXINC(%a5)                 | the right one: m words from its groups 0 to m
-    move.w %d6, B_XCNT(%a5)
-    move.w %d6, %d0
+    move.w #8, B_SXINC(%a5)                 | the right one: its words from its group 0 on (or from the seam's column before it)
+    move.w %d0, B_XCNT(%a5)
     lsl.w #3, %d0
     neg.w %d0
     addi.w #PF_STRIDE, %d0
@@ -410,9 +794,7 @@ ste_hwindow:
     addi.w #STRIDE-PF_STRIDE+8, %d0
     move.w %d0, B_DYINC(%a5)
     move.l %a1, B_SRC(%a5)
-    move.w %d2, %d0
-    addq.w #1, %d0
-    lsl.w #3, %d0
+    move.w ste_sb+SB_RDST(%pc), %d0
     lea (%a2,%d0.w), %a3
     move.l %a3, B_DST(%a5)
     move.w #WINDOW_LINES, %d3
@@ -430,6 +812,8 @@ ste_hwindow:
 | carries him (vs_step's rule, blit.s: the difference to where the new screen puts him made up over the scroll), pending_vtop, the screen shown.
 ste_vscroll:
     STE_IMAGE %a6
+    jsr wait_vbl(%a6)                       | (the first step gets a frame of its own: right behind the wait's last poll it came to 133,000 cycles, a whole
+                                            | frame of 60 Hz; a step is about 128,000: the window 103,500, him 19,000 with a shield and a sword)
 1:  move.w %d3, %d0
     sub.w %d4, %d0
     beq.w 9f

@@ -4346,8 +4346,22 @@ scroll_wait:
     bsr.w draw_hero                         | the hero alone (up and down where he was: the picture carries him in the scroll)
     bsr.w present_swap                      | frames 12 to 14
     bsr.w sw_poll
+    .ifdef STE_BLIT                         | (the STE, to the side: the hero's two walk frames are made for the scroll in these two idle frames, src/steblit.s;
+    moveq #1, %d0                           | the way is the d0 the scroll_wait was called with, saved on the stack: 0 to the side)
+    tst.w 2(%sp)
+    bne.s 771f
+    bsr.w ste_prep_gate                     | (his box, the piece of the playfields under it)
+771:
+    .endif
     bsr.w wait_vbl
     bsr.w sw_poll
+    .ifdef STE_BLIT
+    moveq #2, %d0
+    tst.w 2(%sp)
+    bne.s 772f
+    bsr.w ste_prep_gate                     | (his two walk frames over it)
+772:
+    .endif
     bsr.w wait_vbl
     bsr.w sw_poll
     bsr.w enemies_clear                     | (and the people)
@@ -4358,6 +4372,10 @@ scroll_wait:
     move.w #1, (%a0)
 4:  movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5-%a6
     rts
+    .ifdef STE_BLIT
+ste_prep_gate:
+    STE_GATE ste_scroll_prep
+    .endif
 sw_poll:
     .ifdef JOYPAD
     bra.w input_poll_game
