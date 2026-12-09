@@ -63,9 +63,8 @@ hero_draw_part:
     .endif
     movea.l en_nm(%pc), %a3                 | (en_blit's table of inverted masks, from enemies_load)
     moveq #-1, %d6                          | (en_blit's constants are not made yet)
-    .ifdef HERO_SHIFT                       | (the 1 MB ST build: a part that is whole and in front is drawn from images shifted in advance, src/heroshift.s)
+    .ifdef HERO_SHIFT                       | (the 1 MB ST build: a part that is whole is drawn from images shifted in advance, src/heroshift.s; behind the background too)
     move.w hero_dead(%pc), %d2
-    or.w behind_v(%pc), %d2
     beq.w hs_part
     .endif
 1:  move.w (%a6)+, %d0

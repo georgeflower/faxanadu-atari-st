@@ -7,7 +7,9 @@ show is read each time:
 - every pixel offset 0 to 15 in both directions and in every body frame, with a sword and a shield, then in other equipment (hero_sync makes the images
   again and empties the slots);
 - at the window's left and right edges (tiles that start outside the playfield are not drawn, the right margin is put back) and cut at the top;
-- walking through the pillar of Eolis screen 4, where halves of his parts are behind the background (those go the old way, the rest the new one).
+- walking through the pillar of Eolis screen 4, where halves of his parts are behind the background;
+- the same steps as the street on Mist screen 38, where nearly every block is fog: his pairs behind the background are drawn from the slots with the
+  window of the background's masks (hs_behind; on a byte boundary from the images, hs_behind0), single tiles behind go the old way (bh_tile).
 
 Each picture is compared with the 512 KB build's at the same step (the old blitter) and, where the converter's model holds (it cuts pixel by pixel at the
 left edge, the program leaves out a tile that starts left of the playfield), with `st_convert.expected_screen`. The same steps run once more with eight slots
@@ -216,6 +218,29 @@ class HeroShiftTests(unittest.TestCase):
 
         hidden = sum(1 for x, _, _ in places if behind.halves(self.rom, fm.area(self.rom, 0), 4, x, 144))
         self.assertGreater(hidden, 60, "places with a half of his body behind the pillar")
+
+    def mist(self, slots: str, name: str):
+        """Mist screen 38, where nearly every block is fog (property 4): the steps of the street (every offset, way, frame and equipment, the edges, cut at
+        the top), the enemies taken away. His parts are behind the background nearly everywhere, and those are drawn from the slots too (hs_behind)."""
+        steps = self.street_steps()
+        args = ["ALL=1", "AREA=2", "SCREEN=38", "WORLD=1", "CAMERA=8", f"HERO=100,144,{self.GEAR[0]},{self.GEAR[1]},{self.GEAR[2]},0,0", "HUD=16,0,0,0,0"]
+        gone = [("enemies", 30 * i, 255) for i in range(8)]
+        shots = self.both(args, "--defsym NO_PHYSICS=1", steps, gone, name, slots)
+        import behind
+        import faxanadu_maps as fm
+
+        hidden = sum(1 for pokes, _ in steps if behind.halves(self.rom, fm.area(self.rom, 2), 38, pokes["x"], 144))
+        self.assertGreater(hidden, 100, "places with his body behind the fog")
+        return shots
+
+    def test_behind_the_fog_of_mist_38_every_offset_way_frame_and_equipment_draw_the_old_blitters_picture(self) -> None:
+        shots = self.mist("", "shots_heroshift_mist")
+        used, _ = self.slots_used(shots[41][1])
+        self.assertGreater(used, 60, "the pairs behind the fog are kept in the slots as well (a single tile behind goes the old way)")
+
+    def test_behind_the_fog_with_eight_slots(self) -> None:
+        shots = self.mist("8", "shots_heroshift_mist_8")
+        self.assertEqual(self.slots_used(shots[-1][1]), (8, 8))
 
 
     def test_a_package_from_the_store_is_attached_unharmed(self) -> None:

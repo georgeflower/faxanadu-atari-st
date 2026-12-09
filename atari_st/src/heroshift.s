@@ -15,8 +15,10 @@
 | The start-up (hs_room) gives the slots the memory that is left, HS_MIN_SLOTS at least (else the program says it needs more memory) and
 | HS_MAX_SLOTS at most. hero_sync gives them all back when it makes the images again (hs_flush).
 |
-| The picture is en_blit's in every case. Left to en_blit (and bh_tile): a tile on a byte boundary, a tile cut at the top or the bottom of the window,
-| a tile that starts outside the playfield or whose right neighbour does, the parts behind the background and the dissolving hero.
+| The picture is en_blit's (bh_tile's behind the background) in every case. Left to en_blit and bh_tile: a tile on a byte boundary in front, a tile cut at
+| the top or the bottom of the window, a tile that starts outside the playfield or whose right neighbour does,
+| and the dissolving hero (hero_draw_part); a single tile that is behind is drawn by en_blit_h with a kept window (hs_bsingle). A pair that is behind is drawn from its slot with the background's masks
+| applied at draw time (hs_behind; on a byte boundary from the images, hs_behind0).
 
     .ifndef MEM1M
     .error "HERO_SHIFT is for the 1 MB build (MEM1M): the start-up check and its message are machine.s's"
@@ -89,6 +91,20 @@ hs_credit:
     .word 0                                 | calls of hs_part since a cell was made (HS_EVERY at most): a cell is made only at HS_EVERY
 hs_cleared:
     .word 0                                 | not 0: the index was cleared (hs_flush, once)
+    .equ HS_BV, 34
+hs_bv:
+    .word 0                                 | behind_v of the part being drawn (0: all of it in front)
+    .equ HS_BASE, 36
+hs_base:
+    .long 0                                 | where the image starts (the variables of .data are reached from it)
+    .equ HS_PKEY, 40
+hs_pkey:
+    .long 0                                 | the package: cur_area and cur_pal (a part with a half behind the background)
+    .equ HS_BPART, 44
+hs_bpart:
+    .long 0                                 | and bh_part, where its masks are
+hs_wnext:
+    .long 0                                 | the window that is made next (hs_wget; 0: the first)
 
 | (the start-up, after mach_check) a3 = the basepage. Out: d0 = what the program keeps of the memory from the basepage on (the start-up's Mshrink): the
 | image, the basepage, the buffers, the package's room, the people's pictures and the store as in the other 1 MB build, then the index and the slots,
@@ -168,14 +184,16 @@ hs_flush:
     .endr
     .endm
 
-| A part of the hero that is all in front of the background, drawn whole (hero_draw_part jumps here): a3 = en_blit's table, a4 = the screen, a6 = the
-| pose's list of tiles (x, line, image: words, ended by -1), d6 = -1. Clobbers d0-d7, a0-a2, a5, a6. The hero's place and images are read from .data
-| through the image's start (as WATER_BASE, water.s: hero.s has no reach to spare for loading them). In the loop d4 to d7 are en_blit's constants as
+| A part of the hero (hero_draw_part jumps here unless he is dissolving; behind_set has set behind_v): a3 = en_blit's table, a4 = the screen, a6 = the
+| pose's list of tiles (x, line, image: words, ended by -1), d6 = -1. Clobbers d0-d7, a0-a2, a5, a6. The hero's place and images, behind_v and bh_cache
+| are read from .data through the image's start (as WATER_BASE, water.s: hero.s has no reach to spare for loading them). In the loop d4 to d7 are en_blit's constants as
 | it keeps them from tile to tile (d6 = -1: not made), for the tiles that go its way.
 hs_part:
     lea 77f(%pc), %a2
 77: suba.l #77b, %a2                        | where the image starts
     lea hs_vars(%pc), %a5
+    move.l %a2, HS_BASE(%a5)
+    move.w behind_v(%a2), HS_BV(%a5)
     move.w hero_x(%a2), HS_X(%a5)
     move.w hero_y(%a2), %d0
     sub.w camera(%a2), %d0
@@ -185,9 +203,23 @@ hs_part:
     move.l %a2, HS_IMAGES(%a5)
     addq.w #1, HS_NOW(%a5)
     cmpi.w #HS_EVERY, HS_CREDIT(%a5)
-    bcc.s hs_next
+    bcc.s 1f
     addq.w #1, HS_CREDIT(%a5)
-hs_next:
+1:  tst.w HS_BV(%a5)
+    beq.s hs_next0
+    movea.l HS_BASE(%a5), %a0               | a half of the part is behind the background: the loop's second copy, and what the windows are checked with
+    move.w cur_area(%a0), %d0
+    swap %d0
+    move.w cur_pal(%a0), %d0
+    move.l %d0, HS_PKEY(%a5)
+    move.l bh_cache+BH_PART(%a0), HS_BPART(%a5)
+    bra.w hs_next1
+
+| The loop over the part's tiles, twice: b = 0 for a part that is all in front, b = 1 for one with a half behind the background, whose tiles that go the
+| old way go through bh_tile, whose tiles on a byte boundary go to hs_behind0, whose single tiles that are behind go the old way, and whose pairs are drawn by
+| hs_behind. The two share hs_front (it goes on at a5), hs_miss and hs_make.
+    .macro HS_LOOP b
+hs_next\b:
     move.w (%a6)+, %d0
     bmi.w hs_done
     add.w hs_x(%pc), %d0
@@ -196,56 +228,83 @@ hs_next:
     move.w (%a6)+, %d3                      | the image
     moveq #7, %d2
     and.w %d0, %d2                          | p, the pixel in the byte
-    beq.s hs_old                            | on a byte boundary: en_blit does not shift
+    .if \b == 0
+    beq.s hs_old\b                          | on a byte boundary: en_blit does not shift
+    .endif
     cmpi.w #LEFT_BYTES*2, %d0
-    blt.s hs_old                            | (not drawn)
+    blt.s hs_old\b                          | (not drawn)
     cmpi.w #288, %d0
-    bge.s hs_old
+    bge.s hs_old\b
     cmpi.w #WIN_TOP, %d1
-    blt.s hs_old                            | cut at the top or the bottom
+    blt.s hs_old\b                          | cut at the top or the bottom
     cmpi.w #SCREEN_LINES-8, %d1
-    bgt.s hs_old
+    bgt.s hs_old\b
     movea.w #-1, %a2                        | the right tile: none
     tst.w (%a6)                             | the next tile of the list makes a pair with this one when it is on the same line 8 pixels to the right, or to
-    bmi.s hs_find                           | the left (the poses that face the other way list a row's right tile first)
+    bmi.s hs_one\b                          | the left (the poses that face the other way list a row's right tile first)
     movea.w 2(%a6), %a0
     cmpa.w -4(%a6), %a0
-    bne.s hs_find
+    bne.s hs_one\b
     movea.w (%a6), %a0
     suba.w -6(%a6), %a0
     cmpa.w #8, %a0
     beq.s 1f
     cmpa.w #-8, %a0
-    bne.s hs_find
+    bne.s hs_one\b
     cmpi.w #LEFT_BYTES*2+8, %d0
-    blt.s hs_old                            | (the left tile starts outside the playfield and is not drawn: this one alone, as en_blit draws it)
+    blt.s hs_old\b                          | (the left tile starts outside the playfield and is not drawn: this one alone, as en_blit draws it)
     movea.w %d3, %a2                        | this one is the right tile
     move.w 4(%a6), %d3
     subq.w #8, %d0
     addq.l #6, %a6
-    bra.s hs_find
+    bra.s hs_pair\b
 1:  cmpi.w #288-8, %d0
-    bge.s hs_old                            | (the right tile starts in the margin and is not drawn)
+    bge.s hs_old\b                          | (the right tile starts in the margin and is not drawn)
     movea.w 4(%a6), %a2
     addq.l #6, %a6
-    bra.s hs_find
-hs_both_old:                                | the cell as it was drawn before: the left tile, and the right one (a2) when there is one
+    bra.s hs_pair\b
+hs_both_old\b:                              | the cell as it was drawn before: the left tile, and the right one (a2) when there is one
     move.l %a2, %d2
-    bmi.s hs_old
+    bmi.s hs_old\b
     movem.w %d0-%d2, -(%sp)
     mulu.w #SPRITE_IMAGE_BYTES, %d3
     movea.l hs_images(%pc), %a1
     adda.l %d3, %a1
+    .if \b
+    bsr.w hs_blit
+    .else
     bsr.w en_blit
+    .endif
     movem.w (%sp)+, %d0-%d1/%d3
     addq.w #8, %d0
-hs_old:                                     | the tile as it was drawn before: d0 = x, d1 = line, d3 = the image
+hs_old\b:                                   | the tile as it was drawn before: d0 = x, d1 = line, d3 = the image
     mulu.w #SPRITE_IMAGE_BYTES, %d3
     movea.l hs_images(%pc), %a1
     adda.l %d3, %a1
+    .if \b
+    bsr.w hs_blit
+    .else
     bsr.w en_blit
-    bra.w hs_next
-hs_find:                                    | d0 = x, d1 = line, d2 = p, d3 = the left tile's image, a2 = the right one's or -1
+    .endif
+    bra.w hs_next\b
+hs_one\b:                                   | one tile
+    .if \b
+    movea.l hs_base(%pc), %a0               | its column behind the background: en_blit_h with the kept window (hs_bsingle); the shifted columns gain nothing there
+    move.w %d0, %d2
+    sub.w behind_ox(%a0), %d2
+    asr.w #3, %d2
+    andi.w #1, %d2
+    btst %d2, behind_v+1(%a0)
+    bne.w hs_bsingle
+    moveq #7, %d2
+    and.w %d0, %d2
+    beq.s hs_old\b                          | (in front on a byte boundary)
+    .endif
+hs_pair\b:                                  | d0 = x, d1 = line, d2 = p, d3 = the left tile's image, a2 = the right one's or -1
+    .if \b
+    tst.w %d2
+    beq.w hs_behind0                        | (a pair on a byte boundary)
+    .endif
     lsl.w #3, %d3
     add.w %d3, %d2
     lsr.w #3, %d3
@@ -266,14 +325,31 @@ hs_find:                                    | d0 = x, d1 = line, d2 = p, d3 = th
     cmp.w HS_KEY(%a1), %d2
     bne.w hs_miss                           | (or another cell has it since)
     cmpa.w HS_PARTNER(%a1), %a2
-    beq.s hs_draw
+    beq.s hs_draw\b
     lea hs_credit(%pc), %a0                 | the same left tile with another right one: made again in this slot
     cmpi.w #HS_EVERY, (%a0)
-    bcs.s hs_both_old
+    bcs.w hs_both_old\b
     clr.w (%a0)
     bra.w hs_fill
-hs_draw:                                    | d0 = x, d1 = line, a2 = the right tile or -1, a1 = the slot
+hs_draw\b:                                  | d0 = x, d1 = line, a2 = the right tile or -1, a1 = the slot
     move.w hs_now(%pc), HS_STAMP(%a1)
+    .if \b
+    move.l %a2, %d2
+    bpl.w hs_behind                         | (a pair; one tile here is in front)
+    .endif
+    lea hs_next\b(%pc), %a5
+    bra.w hs_front
+    .endm
+
+    HS_LOOP 0
+    HS_LOOP 1
+
+hs_blit:                                    | bh_tile (the part has a half behind the background: as hero_draw_part's loop, behind_tile)
+    movea.l hs_base(%pc), %a5
+    move.w camera(%a5), %d2
+    lea bh_cache(%a5), %a5
+    bra.w bh_tile
+hs_front:                                   | d0 = x, d1 = line, a2 = the right tile or -1, a1 = the slot; goes on at a5
     mulu.w #STRIDE, %d1
     lea (%a4,%d1.l), %a0
     lsr.w #3, %d0                           | the byte column c: the group is c >> 1 (8 bytes), the byte in its words c & 1
@@ -292,19 +368,348 @@ hs_draw:                                    | d0 = x, d1 = line, a2 = the right 
     adda.w %d3, %a0
     HS_COLUMN
     move.l %a2, %d2
-    bmi.w hs_next                           | one tile: two columns
+    bmi.s 2f                                | one tile: two columns
     eori.w #6, %d3
     adda.w %d3, %a0
     HS_COLUMN
-    bra.w hs_next
+2:  jmp (%a5)
 hs_done:
+    rts
+
+| A pair of a part that has a half behind the background (behind_v, behind_ox; bh_tile is the old way): the same three columns from the slot, and on each line
+| the bytes of the background's masks under it (bh_cache's window, as bh_tile makes it: set where the sprite shows) taken out of what is drawn. A column's byte
+| B of the window becomes, through en_blit's table (a3: a byte to the long with it inverted in every byte), t = ~B in each plane's byte: what stays is S | t,
+| and the column is scr ^ ((scr ^ P) & ~(S | t)), skipped when nothing of it is drawn (about half of them in the fog). That is en_blit_h's picture: it draws
+| with the mask m & B and the pixels and-ed with it. The tile whose column is in front counts as B = $FF. d0 = x, d1 = line, a1 = the slot, a2 = the right
+| tile; on a byte boundary (hs_behind0) a1 and a2 are the two images, which need no shifting: each tile's mask byte is and-ed with its byte of the window, one
+| lookup a tile and line. The window comes from hs_wget (kept from frame to frame). A single tile behind is not drawn here (hs_bsingle: en_blit_h): its two
+| columns with a lookup each cost more than en_blit_h, which has one lookup for both.
+| Afterwards d6 = -1 (en_blit makes its constants again); goes on at hs_next1.
+hs_behind0:                                 | (a pair)
+    move.l %a2, %d2
+    mulu.w #SPRITE_IMAGE_BYTES, %d2
+    movea.l hs_images(%pc), %a1
+    lea (%a1,%d2.l), %a2
+    mulu.w #SPRITE_IMAGE_BYTES, %d3
+    adda.l %d3, %a1
+    bra.s hs_behind
+hs_bfront:                                  | nothing of the cell is hidden: drawn as in front
+    movea.l (%sp)+, %a6                     | (the pose's list)
+    moveq #-1, %d6                          | (d4, d5 and d7 are not en_blit's constants now)
+    moveq #7, %d2
+    and.w %d0, %d2
+    beq.s 1f
+    lea hs_next1(%pc), %a5
+    bra.w hs_front
+1:  movem.l %d0-%d1/%a2, -(%sp)             | (on a byte boundary: the two images by en_blit, which does not shift there)
+    bsr.w en_blit
+    movem.l (%sp)+, %d0-%d1/%a1
+    addq.w #8, %d0
+    bsr.w en_blit
+    bra.w hs_next1
+    .macro HS_BCOL o, an, n                 | d2 = t, a1 = the slot's line, n = the line (0 or 1)
+    move.l \o+\n*8(%a1), %d4
+    or.l %d2, %d4                           | what stays
+    not.l %d4                               | what is drawn
+    beq.s 5f                                | (nothing: in the fog about half of the columns)
+    movep.l \n*STRIDE(\an), %d0
+    move.l \o+\n*8+4(%a1), %d2
+    eor.l %d0, %d2
+    and.l %d4, %d2
+    eor.l %d2, %d0                          | the pixels where they are drawn, the screen's elsewhere
+    movep.l %d0, \n*STRIDE(\an)
+5:
+    .endm
+    .macro HS_BLINE n                       | the pair's three columns on line n of two (a6 = the window's word)
+    moveq #0, %d1
+    move.w (%a6)+, %d1
+    or.w %d5, %d1
+    lsl.l %d7, %d1                          | the three bytes of the line, times 4
+    move.w %d1, %d2
+    andi.w #0x3FC, %d2
+    move.l (%a3,%d2.w), %d2
+    HS_BCOL 128, %a2, \n
+    move.l %d1, %d2
+    lsr.l #8, %d2
+    andi.w #0x3FC, %d2
+    move.l (%a3,%d2.w), %d2
+    HS_BCOL 64, %a5, \n
+    swap %d1
+    andi.w #0x3FC, %d1
+    move.l (%a3,%d1.w), %d2
+    HS_BCOL 0, %a0, \n
+    .endm
+hs_behind:
+    movea.l hs_base(%pc), %a5
+    move.w camera(%a5), %d4
+    lea bh_cache(%a5), %a5
+    move.w %d0, %d3
+    sub.w BH_OX(%a5), %d3
+    asr.w #3, %d3
+    andi.w #1, %d3                          | the column of the left tile, counted from behind_ox (as bh_tile)
+    moveq #0, %d5                           | the bytes of the window that count as $FF (the tile in front)
+    btst %d3, BH_V+1(%a5)
+    bne.s 1f
+    move.w #0xFF00, %d5
+1:  eori.w #1, %d3
+    btst %d3, BH_V+1(%a5)
+    bne.s 3f
+    move.b #0xFF, %d5
+3:  move.w %d0, %d3
+    subi.w #LEFT_BYTES*2, %d3               | the window's place in the world: x (at the left tile)
+    add.w %d1, %d4
+    subi.w #WIN_TOP, %d4                    | and line
+    move.l %a6, -(%sp)
+    moveq #32, %d7                          | (a window of 32 lines: the pairs below in the same column of the body find it too)
+    bsr.w hs_wget                           | a6 = the cell's 8 words
+    move.w (%a6), %d6                       | the AND of the 8 words, or F: all ones when nothing is hidden, and the cell is drawn as in front
+    .set hs_n, 2
+    .rept 7
+    and.w hs_n(%a6), %d6
+    .set hs_n, hs_n + 2
+    .endr
+    or.w %d5, %d6
+    addq.w #1, %d6
+    beq.w hs_bfront
+    moveq #7, %d6
+    and.w %d0, %d6
+    moveq #10, %d7
+    sub.w %d6, %d7                          | the shift of a line's word: 8 - p, and 2 for the table's offsets
+    mulu.w #STRIDE, %d1
+    lea (%a4,%d1.l), %a0
+    lsr.w #3, %d0                           | the byte column (as hs_draw)
+    moveq #1, %d3
+    and.w %d0, %d3
+    eor.w %d3, %d0
+    lsl.w #2, %d0
+    add.w %d3, %d0
+    adda.w %d0, %a0                         | column 0
+    moveq #1, %d0
+    tst.w %d3
+    beq.s 1f
+    moveq #7, %d0
+1:  lea (%a0,%d0.w), %a5                    | column 1
+    eori.w #6, %d0
+    moveq #7, %d3
+    tst.w %d6
+    beq.w hs_behind_al
+    addq.l #HS_DATA, %a1
+    lea (%a5,%d0.w), %a2                    | column 2
+    moveq #3, %d3                           | (two lines a time)
+2:  HS_BLINE 0
+    HS_BLINE 1
+    lea 16(%a1), %a1
+    lea 2*STRIDE(%a0), %a0
+    lea 2*STRIDE(%a5), %a5
+    lea 2*STRIDE(%a2), %a2
+    dbra %d3, 2b
+    bra.s 9f
+hs_behind_al:                               | on a byte boundary: a1 = the left image, a2 = the right one, a0 and a5 the two columns
+    move.l %a2, %d7
+    sub.l %a1, %d7                          | (the right image from the left one)
+    lea 8(%a1), %a2                         | the left image's lines
+2:  move.w (%a6)+, %d1
+    or.w %d5, %d1
+    moveq #0, %d2
+    move.b (%a1,%d7.w), %d2                 | the right tile's mask byte
+    and.b %d1, %d2
+    beq.s 3f                                | (nothing of it on this line)
+    add.w %d2, %d2
+    add.w %d2, %d2
+    move.l (%a3,%d2.w), %d2                 | what stays
+    movep.l 0(%a5), %d0
+    and.l %d2, %d0
+    move.l (%a2,%d7.w), %d4
+    or.l %d2, %d4
+    eor.l %d2, %d4
+    or.l %d4, %d0
+    movep.l %d0, 0(%a5)
+3:  lsr.w #8, %d1
+    moveq #0, %d2
+    move.b (%a1)+, %d2                      | the left tile's
+    and.b %d1, %d2
+    beq.s 4f
+    add.w %d2, %d2
+    add.w %d2, %d2
+    move.l (%a3,%d2.w), %d2
+    movep.l 0(%a0), %d0
+    and.l %d2, %d0
+    move.l (%a2), %d4
+    or.l %d2, %d4
+    eor.l %d2, %d4
+    or.l %d4, %d0
+    movep.l %d0, 0(%a0)
+4:  addq.l #4, %a2
+    lea STRIDE(%a0), %a0
+    lea STRIDE(%a5), %a5
+    dbra %d3, 2b
+9:  movea.l (%sp)+, %a6
+    moveq #-1, %d6
+    bra.w hs_next1
+
+| A single tile whose column is behind the background (the loop's second copy): en_blit_h (bh_draw) with its window from hs_wget, which keeps it from frame
+| to frame. d0 = x, d1 = line, d3 = the image; the tile is in the playfield and not cut.
+hs_bsingle:
+    mulu.w #SPRITE_IMAGE_BYTES, %d3
+    movea.l hs_images(%pc), %a1
+    adda.l %d3, %a1
+    move.l %a6, -(%sp)
+    move.w %d0, %d3
+    subi.w #LEFT_BYTES*2, %d3
+    movea.l hs_base(%pc), %a0
+    move.w camera(%a0), %d4
+    add.w %d1, %d4
+    subi.w #WIN_TOP, %d4
+    moveq #8, %d7
+    bsr.w hs_wget                           | a6 = the tile's 8 words: their first bytes are its pixels
+    bsr.w bh_draw
+    movea.l (%sp)+, %a6
+    bra.w hs_next1
+
+| The windows of the background's masks the hero's parts lie over (behind the background), kept from frame to frame: HS_WC_N windows of up to 32 lines
+| of 16 pixels, the words as bh_tile makes them (bh_cache: a bit set where the sprite shows), each with the world's x and first line, the lines it has,
+| what it was made from (the package: cur_area, cur_pal and bh_part; the long of behind_tab's two entries A, B in each of the three block rows it can
+| cover, and where they are) and the words. A window is found when its x is the cell's, the cell's 8 lines are in it, and all that it was made from is
+| as it is now: so a new screen (behind_load) or package needs nothing to throw them away. Else the next one in turn is made again (hs_wbuild).
+    .equ HS_WC_N, 4
+    .equ HS_WC_X, 0
+    .equ HS_WC_Y, 2
+    .equ HS_WC_LAST, 4                      | the lines it has, less 8: the last line a cell can start at, from its first
+    .equ HS_WC_PKEY, 6
+    .equ HS_WC_BPART, 10
+    .equ HS_WC_TAB, 14                      | where its first row's A and B are in behind_tab
+    .equ HS_WC_SNAP, 18                     | those and the two rows below (three longs)
+    .equ HS_WC_WORDS, 30
+    .equ HS_WC_BYTES, HS_WC_WORDS+32*2
+hs_wc:
+    .rept HS_WC_N
+    .word 0x7FFF                            | (none)
+    .space HS_WC_BYTES-2
+    .endr
+hs_wc_end:
+
+| d3 = the world's x of the window's first pixel, d4 = the cell's first line, d7 = the lines a new window gets (8 or 32). Out: a6 = the cell's 8 words.
+| Clobbers d2, d6, d7, a0, a5; keeps the rest.
+hs_wget:
+    lea hs_wc(%pc), %a5
+1:  cmp.w HS_WC_X(%a5), %d3
+    bne.s 3f
+    move.w %d4, %d6
+    sub.w HS_WC_Y(%a5), %d6
+    bmi.s 3f
+    cmp.w HS_WC_LAST(%a5), %d6
+    bhi.s 3f
+    move.l hs_pkey(%pc), %d2
+    cmp.l HS_WC_PKEY(%a5), %d2
+    bne.s 3f
+    move.l hs_bpart(%pc), %d2
+    cmp.l HS_WC_BPART(%a5), %d2
+    bne.s 3f
+    movea.l HS_WC_TAB(%a5), %a0
+    move.l (%a0), %d2
+    cmp.l HS_WC_SNAP(%a5), %d2
+    bne.s 3f
+    move.l 36(%a0), %d2
+    cmp.l HS_WC_SNAP+4(%a5), %d2
+    bne.s 3f
+    move.l 72(%a0), %d2
+    cmp.l HS_WC_SNAP+8(%a5), %d2
+    bne.s 3f
+    add.w %d6, %d6
+    lea HS_WC_WORDS(%a5,%d6.w), %a6
+    rts
+3:  lea HS_WC_BYTES(%a5), %a5
+    lea hs_wc_end(%pc), %a0
+    cmpa.l %a0, %a5
+    bcs.s 1b
+    lea hs_wnext(%pc), %a0                  | none: the next one in turn is made
+    movea.l (%a0), %a5
+    move.l %a5, %d2
+    bne.s 4f
+    lea hs_wc(%pc), %a5
+4:  lea HS_WC_BYTES(%a5), %a6
+    lea hs_wc_end(%pc), %a0
+    cmpa.l %a0, %a6
+    bcs.s 5f
+    lea hs_wc(%pc), %a6
+5:  lea hs_wnext(%pc), %a0
+    move.l %a6, (%a0)
+    movem.l %d0-%d1/%d3-%d5/%a1-%a5, -(%sp)
+    bsr.s hs_wbuild
+    movem.l (%sp)+, %d0-%d1/%d3-%d5/%a1-%a5
+    lea HS_WC_WORDS(%a5), %a6
+    rts
+
+| Makes the window a5 at x d3, first line d4, d7 lines (no further than the table's last row: the frame below the screen). bh_tile's arithmetic (its label 2),
+| a block row at a time. Clobbers d0-d7, a0-a2, a6.
+hs_wbuild:
+    move.w #224, %d2
+    sub.w %d4, %d2
+    cmp.w %d2, %d7
+    ble.s 1f
+    move.w %d2, %d7
+1:  cmpi.w #8, %d7
+    bge.s 2f
+    moveq #8, %d7
+2:  move.w %d3, HS_WC_X(%a5)
+    move.w %d4, HS_WC_Y(%a5)
+    move.w %d7, %d2
+    subq.w #8, %d2
+    move.w %d2, HS_WC_LAST(%a5)
+    move.l hs_pkey(%pc), HS_WC_PKEY(%a5)
+    movea.l hs_bpart(%pc), %a2
+    move.l %a2, HS_WC_BPART(%a5)
+    movea.l hs_base(%pc), %a0
+    lea bh_cache+BH_TAB(%a0), %a0
+    move.w %d3, %d0
+    asr.w #4, %d0
+    add.w %d0, %d0                          | 2 c, c the block column of the window's start (-1 to 15)
+    andi.w #15, %d3                         | o, the pixel in the block
+    move.w %d4, %d1
+    asr.w #4, %d1
+    addq.w #1, %d1                          | r + 1 (the table has a row above the screen)
+    move.w %d1, %d5
+    lsl.w #5, %d1
+    lsl.w #2, %d5
+    add.w %d5, %d1
+    add.w %d0, %d1
+    lea 2(%a0,%d1.w), %a0                   | A of the first row (B behind it)
+    move.l %a0, HS_WC_TAB(%a5)
+    move.l (%a0), HS_WC_SNAP(%a5)
+    move.l 36(%a0), HS_WC_SNAP+4(%a5)
+    move.l 72(%a0), HS_WC_SNAP+8(%a5)
+    lea HS_WC_WORDS(%a5), %a6
+    andi.w #15, %d4                         | the line in the first block row
+    move.w %d7, %d1                         | the lines still to make
+6:  moveq #16, %d7
+    sub.w %d4, %d7
+    cmp.w %d1, %d7
+    ble.s 7f
+    move.w %d1, %d7
+7:  sub.w %d7, %d1
+    add.w %d4, %d4
+    move.l %a0, %d0
+    move.w (%a0), %d6
+    add.w %d4, %d6
+    move.w 2(%a0), %d2
+    add.w %d4, %d2
+    lea (%a2,%d6.w), %a1
+    lea (%a2,%d2.w), %a0
+    subq.w #1, %d7
+    moveq #-1, %d5
+    BH_ROWS
+    movea.l %d0, %a0
+    lea 36(%a0), %a0
+    moveq #0, %d4
+    tst.w %d1
+    bne.s 6b
     rts
 
 | The cell has no slot: a5 = its index entry, d3 = the left image, a2 = the right one or -1 (d0 and d1 are kept for hs_draw).
 hs_miss:
     moveq #HS_EVERY, %d2
     cmp.w hs_credit(%pc), %d2
-    bhi.w hs_both_old                       | a cell was made a moment ago: this one the old way, and a slot another time
+    bhi.w hs_both_old_m                     | a cell was made a moment ago: this one the old way, and a slot another time
     movea.l hs_free(%pc), %a1
     cmpa.l hs_end(%pc), %a1
     bcc.s 1f
@@ -332,7 +737,7 @@ hs_miss:
     move.l %a2, %d2
     bpl.s 4f
     cmpi.w #HS_OLD, %d4
-    bcs.w hs_old                            | one tile does not take a slot that is in use
+    bcs.w hs_old_m                          | one tile does not take a slot that is in use
 4:  move.w HS_KEY(%a1), %d2
     movea.l hs_index(%pc), %a0
     clr.w (%a0,%d2.w)                       | the cell that had the slot has none now
@@ -348,7 +753,17 @@ hs_miss:
 hs_fill:
     move.w %a2, HS_PARTNER(%a1)
     bsr.s hs_make
-    bra.w hs_draw
+    move.w hs_bv(%pc), %d2
+    beq.w hs_draw0
+    bra.w hs_draw1
+hs_both_old_m:                              | (the two copies of the loop: the part in front, or with a half behind the background)
+    move.w hs_bv(%pc), %d2
+    beq.w hs_both_old0
+    bra.w hs_both_old1
+hs_old_m:
+    move.w hs_bv(%pc), %d2
+    beq.w hs_old0
+    bra.w hs_old1
 
 hs_step:                                    | a0 = a slot: the next one, the first after the last
     lea HS_SLOT_BYTES(%a0), %a0
