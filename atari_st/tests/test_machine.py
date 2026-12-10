@@ -1,7 +1,7 @@
-"""The builds for the bigger machines (AGENTS.md 5l): `make MACHINE=st1m` (an ST with 1 MB, disk Fax###M.st) and `make MACHINE=ste` (an STE with 1 MB and
-the blitter, Fax###E.st); plain `make` is the 512 KB disk as before.
+"""The builds for the bigger machines (AGENTS.md 5l): `make MACHINE=st1m` (an ST with 1 MB, disk "Fax### 1mb.st") and `make MACHINE=ste` (an STE with 1 MB and
+the blitter, "Fax### STE.st"); plain `make` is the 512 KB disk as before.
 
-- The Makefile: the disk names (also with NTSC=1: Fax###MN.st, Fax###EN.st) and the defsyms (MEM1M=1 and the store's size for st1m, STE=1 for ste).
+- The Makefile: the disk names (also with NTSC=1: "Fax### 1mb NTSC.st", "Fax### STE NTSC.st") and the defsyms (MEM1M=1 and the store's size for st1m, STE=1 for ste).
 - The start-up's checks (src/machine.s, `mach_check`): the 1 MB build on a 512 KB ST and the STE build on an ST say so and wait for a key; on their own
   machines they start.
 - No disk after the start-up (MEM1M): every .DAT file but TOWN.DAT is in memory (the store), and a door into a building and a way out to another area make no
@@ -54,8 +54,8 @@ class MachineMakeTests(unittest.TestCase):
 
     def test_each_machine_and_speed_has_its_own_disk_name(self) -> None:
         n = build_number()
-        for args, tag in (((), ""), (("MACHINE=st512",), ""), (("MACHINE=st1m",), "M"), (("MACHINE=ste",), "E"),
-                          (("NTSC=1",), "N"), (("NTSC=1", "MACHINE=st1m"), "MN"), (("NTSC=1", "MACHINE=ste"), "EN")):
+        for args, tag in (((), ""), (("MACHINE=st512",), ""), (("MACHINE=st1m",), " 1mb"), (("MACHINE=ste",), " STE"),
+                          (("NTSC=1",), " NTSC"), (("NTSC=1", "MACHINE=st1m"), " 1mb NTSC"), (("NTSC=1", "MACHINE=ste"), " STE NTSC")):
             with self.subTest(args=args):
                 out = self.dry(*args).stdout
                 self.assertIn(f"build/Fax{n}{tag}.st", out)

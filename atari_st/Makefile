@@ -27,21 +27,23 @@ BUILD_NUMBER := $(shell printf '%03d' $$(git rev-list --count HEAD))
 
 # NTSC=1: the build for the USA ROM (ext/Faxanadu_USA.nes, or ROM_FILE=...), played at the speed of the NTSC NES. The program switches the ST to
 # 60 Hz when it starts (a PAL ST too) and puts the old frequency back when it ends, the game and the music make one step a VBL, and the music's pitches
-# are converted with the NTSC CPU clock (MUSIC_CLOCK=ntsc). Its disk is Fax###N.st. Without NTSC=1 it is the Europe ROM at the PAL speed: one step a
+# are converted with the NTSC CPU clock (MUSIC_CLOCK=ntsc). Its disk is "Fax### NTSC.st". Without NTSC=1 it is the Europe ROM at the PAL speed: one step a
 # VBL at 50 Hz, and on a 60 Hz display (an NTSC ST, or a PAL ST set to 60 Hz) the game's disk holds every sixth VBL back (HOLD_60HZ), so the game and
 # the music keep the PAL speed. HOLD= leaves the hold out (the test builds never have it: they run in Hatari at 60 Hz, one step a VBL).
 # MACHINE: the machine the build is for (AGENTS.md 5l). st512 (the default) is the 520 STFM with 512 KB; st1m an ST with 1 MB (MEM1M: every data file is read
-# into memory at start-up, no disk access after that but the save), its disk Fax###M.st; ste an STE with 1 MB and the blitter (STE, which implies MEM1M),
-# Fax###E.st. With NTSC=1 they are Fax###MN.st and Fax###EN.st. The program checks at start-up that it has the machine and the memory it needs.
+# into memory at start-up, no disk access after that but the save), its disk "Fax### 1mb.st"; ste an STE with 1 MB and the blitter (STE, which implies MEM1M),
+# "Fax### STE.st". With NTSC=1 they are "Fax### 1mb NTSC.st" and "Fax### STE NTSC.st". The program checks at start-up that it has the machine and the memory it needs.
 # st1m also has HERO_SHIFT: the hero's images are kept shifted for each pixel offset in the memory that is left (src/heroshift.s); not on the STE, which
 # draws with its blitter.
+empty :=
+space := $(empty) $(empty)
 MACHINE ?= st512
 ifeq ($(MACHINE),st512)
 MACHINE_DEFS :=
 MACHINE_TAG :=
 else ifeq ($(MACHINE),st1m)
 MACHINE_DEFS := --defsym MEM1M=1 --defsym HERO_SHIFT=1
-MACHINE_TAG := M
+MACHINE_TAG := $(space)1mb
 else ifeq ($(MACHINE),ste)
 # The STE's sprite cache (src/steblit.s) is STE_POOL bytes behind the store. SCROLL_PX: the pixels (and lines) a frame of the scroll between screens:
 # 4 (the NES's: 64 frames to the side), 2 or 1.
@@ -51,7 +53,7 @@ ifeq ($(filter $(SCROLL_PX),1 2 4),)
 $(error SCROLL_PX=$(SCROLL_PX): 4 (the default), 2 or 1)
 endif
 MACHINE_DEFS := --defsym STE=1 --defsym STE_POOL_BYTES=$(STE_POOL) --defsym SCROLL_PX=$(SCROLL_PX)
-MACHINE_TAG := E
+MACHINE_TAG := $(space)STE
 STE_ASSETS := --ste
 else
 $(error MACHINE=$(MACHINE): st512 (the default), st1m or ste)
@@ -64,7 +66,7 @@ REGION := us
 MUSIC_CLOCK ?= ntsc
 SOUND_REC := build/refnes/sound_us
 SPEED_DEFS := --defsym SPEED_NTSC=1
-DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER)$(MACHINE_TAG)N.st
+DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER)$(MACHINE_TAG) NTSC.st
 else
 ROM_FILE ?= ../ext/Faxanadu_Europe.nes
 REGION := eu
@@ -128,7 +130,7 @@ diskbuild:
 	@printf 'MACHINE=%s\n' '$(MACHINE)' > $(MACHINE_STAMP)
 	$(MAKE) --no-print-directory viewer BUILD_DIR=$(DISK_OBJ) ALL=1 WORLD=$(DISK_WORLD) VIEWER_DEFS="$(VIEWER_DEFS) $(DISK_DEFS)" SOUND_REQUIRE=--require
 disk viewerdisk: diskbuild
-	$(PYTHON) $(TOOLS_DIR)/make_disk.py --game $(DISK) $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)
+	$(PYTHON) $(TOOLS_DIR)/make_disk.py --game "$(DISK)" $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)
 	@echo "The disk image: $(DISK)"
 
 # the start-up check (src/main.s, 16 colour bars) on a disk

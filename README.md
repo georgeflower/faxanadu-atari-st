@@ -14,15 +14,15 @@ All game data is read at build time from a ROM you supply
 build with `make -C atari_st NTSC=1`. The game then switches the ST to 60 Hz,
 a PAL one too (and back when it ends), the game and the music run at the
 speed of the NTSC NES, one step a frame, and the music's pitches are
-converted with the NTSC clock. The disk is `Fax###N.st`. The default build
+converted with the NTSC clock. The disk is `Fax### NTSC.st`. The default build
 plays at the PAL speed everywhere (on a 60 Hz display it holds every sixth
 frame back). In the busiest rooms both builds keep the game's speed and
 draw fewer pictures instead. Give `NTSC=1` to every `make`; without it `make` builds the PAL
 version again (the Makefile warns). Details in
 [atari_st/README.md](atari_st/README.md#ntsc--60-hz-option). **1 MB ST and STE:** `make -C atari_st MACHINE=st1m` builds
-`Fax###M.st` for an ST with 1 MB, and `make -C atari_st MACHINE=ste`
-builds `Fax###E.st` for an STE with 1 MB and the blitter (with `NTSC=1`:
-`Fax###MN.st`, `Fax###EN.st`). They read all the game's data into
+`Fax### 1mb.st` for an ST with 1 MB, and `make -C atari_st MACHINE=ste`
+builds `Fax### STE.st` for an STE with 1 MB and the blitter (with `NTSC=1`:
+`Fax### 1mb NTSC.st`, `Fax### STE NTSC.st`). They read all the game's data into
 memory once at start-up, so doors and areas never wait for the floppy.
 The STE disk also has the STE's colours and takes Jaguar pads; the
 blitter and the hardware scroll come later. Details in

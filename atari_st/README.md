@@ -42,7 +42,7 @@ Python is `python3`, or `python` where only that exists; `make PYTHON=...` picks
 
     cd atari_st
     make            # build/Fax###.st, the game's 720 KB disk image for a Gotek (the same as make disk)
-    make MACHINE=st1m  # build/Fax###M.st, the same for an ST with 1 MB; MACHINE=ste for an STE (below)
+    make MACHINE=st1m  # build/Fax### 1mb.st, the same for an ST with 1 MB; MACHINE=ste for an STE (below)
     make all        # build/FAXANADU.PRG, the start-up check
     make check      # unit tests
 
@@ -50,7 +50,7 @@ The game will read the Europe ROM from `ext/Faxanadu_Europe.nes` (not in the rep
 
 ### NTSC / 60 Hz option
 
-    make NTSC=1     # build/Fax###N.st, from the USA ROM, played at the speed of the NTSC NES
+    make NTSC=1     # build/Fax### NTSC.st, from the USA ROM, played at the speed of the NTSC NES
 
 `NTSC=1` is for the USA ROM, `ext/Faxanadu_USA.nes` (*Faxanadu (USA)*, PRG1 tested; PRG0, which `make` in the root builds from the disassembly, works too; `ROM_FILE=...` takes another path):
 
@@ -66,10 +66,10 @@ That writes `build/screen.png` from the running program.
 
 ### 1 MB ST and STE
 
-    make MACHINE=st1m   # build/Fax###M.st, for an ST with 1 MB (or more)
-    make MACHINE=ste    # build/Fax###E.st, for an STE with 1 MB and the blitter
+    make MACHINE=st1m   # build/Fax### 1mb.st, for an ST with 1 MB (or more)
+    make MACHINE=ste    # build/Fax### STE.st, for an STE with 1 MB and the blitter
     make MACHINE=ste SCROLL_PX=2   # the STE's scroll between screens at 2 pixels a frame (4 is the default, the NES's speed; 1 is the slowest)
 
-Both read every data file into memory at start-up (one longer LOADING), so doors, areas and the ending never touch the floppy and the music goes on through a door; saving still writes `DATA\SAVE.SAV`. Each checks at start-up that it has the machine it needs and says so if not (the STE disk also wants an STE or later with a blitter). The STE disk also has the STE's colours (each NES colour the nearest of the STE's 4096) and takes Jaguar pads in the enhanced joystick ports; its sprites and copies are drawn by the blitter, and the picture scrolls between screens 4 pixels in every frame, as the NES does (`AGENTS.md` 5l; tested in Hatari only: the author has no STE). `NTSC=1` works with both (`Fax###MN.st`, `Fax###EN.st`). Plain `make` is the 520 STFM's disk as before. In Hatari: `--machine st --memsize 1024` and `--machine ste --memsize 1024` (`tools/hatari_shot.py --machine st1m` or `ste`). The 1 MB ST disk also keeps the hero's pictures shifted in advance in the memory that is left, so drawing him takes about a third less time (not in the fog of Mist).
+Both read every data file into memory at start-up (one longer LOADING), so doors, areas and the ending never touch the floppy and the music goes on through a door; saving still writes `DATA\SAVE.SAV`. Each checks at start-up that it has the machine it needs and says so if not (the STE disk also wants an STE or later with a blitter). The STE disk also has the STE's colours (each NES colour the nearest of the STE's 4096) and takes Jaguar pads in the enhanced joystick ports; its sprites and copies are drawn by the blitter, and the picture scrolls between screens 4 pixels in every frame, as the NES does (`AGENTS.md` 5l; tested in Hatari only: the author has no STE). `NTSC=1` works with both (`Fax### 1mb NTSC.st`, `Fax### STE NTSC.st`). Plain `make` is the 520 STFM's disk as before. In Hatari: `--machine st --memsize 1024` and `--machine ste --memsize 1024` (`tools/hatari_shot.py --machine st1m` or `ste`). The 1 MB ST disk also keeps the hero's pictures shifted in advance in the memory that is left, so drawing him takes about a third less time (not in the fog of Mist).
 
 The disassembly in the rest of the repository is chipx86's, and builds with `make` in the root (needs `cc65`).
