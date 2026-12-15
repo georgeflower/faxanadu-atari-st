@@ -1,3 +1,6 @@
+# Builds the NES ROM from chipx86's disassembly: `make -C nes` (or `make` in this folder) writes
+# nes/build/faxanadu.nes and prints its sha256. Needs cc65 (ca65, ld65). All paths are relative to nes/.
+
 CA65 = ca65
 LD65 = ld65
 
