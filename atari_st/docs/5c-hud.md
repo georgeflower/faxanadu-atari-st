@@ -1,0 +1,8 @@
+Part of the port's briefing, moved out of [`AGENTS.md`](../AGENTS.md) (read that first). Section numbers are the same as before, so "AGENTS 5i" in the code still means section 5i, now in its own file.
+
+## 5c. The HUD [verified against the game's own drawing and a jsnes picture]
+
+- (The NES's HUD; where the ST puts it: 5c'.) The HUD is rows 2 and 3 of the nametable (screen lines 16 to 31; rows 0 and 1 are blank), drawn with one of the four background palettes: `PALETTE_INDEX_TO_UI_BG_ATTRIBUTE_INDEX` (bank 11, `$81F0`, one byte for each of the 28 palette sets).
+- Row 2: `M:` (tiles `$1C $0A`), the magic bar (columns 3-13), `E:` and the experience (5 digits, columns 16-20), `T:` and the time in seconds (2 digits, columns 24-25), the item box top `$2C $3C $3D $2E` (columns 27-30). Row 3: `P:` (`$1F $0A`), the power bar, `G:` and the gold (7 digits, columns 16-22), the item box bottom `$2D $3E $3F $2F`. Digit n is tile `$30 + n`; the item box's inner tiles `$3C-$3F` are the selected item's picture (blank with no item).
+- A bar is 10 tiles and an end tile `$0B`: value>>3 full tiles (`$08` power, `$09` magic), then, unless the bar is full (value 80), one partial tile (`$0C` power, `$0D` magic) and empty tiles (`$07`). The partial tile's pattern is written into CHR RAM for value & 7 from `STATUS_BAR_PARTIAL_PPU_TILES` (16 bytes an entry; the magic bar's has the two halves swapped). HP and MP are capped at 80.
+- `tools/faxanadu_gfx.py` makes the layout and the tiles; `tools/refnes/hudshot.mjs` sets values and runs the game's own routines in the harness (`g.call("UI_DrawGoldValue")`, which pushes the return address and jumps from where the main loop waits). Five states (HP, MP, experience, gold, seconds) came out tile for tile the same.
