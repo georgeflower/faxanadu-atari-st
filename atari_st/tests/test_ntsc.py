@@ -4,8 +4,8 @@ VBL in six at 60 Hz (HOLD_60HZ, the default disk).
 Without Hatari: which ROM is which (`Rom.region`, `Rom.layout`), the build refuses the wrong ROM, the pitches with the NTSC clock, the sound bank from the US ROM's
 own engine, the texts, the scripts and the title, the intro and the ending from the US ROM (tests/test_splash.py run again with it). In Hatari: the program
 switches a 50 Hz ST to 60 Hz and back on the way out, a step and a tick each VBL, the first screen's picture equals the converter's from the US ROM, and the
-hold. The 50 Hz runs need the German EmuTOS (`TOS_PAL`, or etos512de.img beside `TOS`). The USA ROM PRG0 (the disassembly's build, `make` in the root)
-is tested too when build/faxanadu.nes is there.
+hold. The 50 Hz runs need the German EmuTOS (`TOS_PAL`, or etos512de.img beside `TOS`). The USA ROM PRG0 (the disassembly's build, `make -C nes`)
+is tested too when nes/build/faxanadu.nes is there.
 """
 from __future__ import annotations
 
@@ -23,7 +23,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tests"))
 EU_ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 US_ROM = ROOT.parent / "ext" / "Faxanadu_USA.nes"
-PRG0 = ROOT.parent / "build" / "faxanadu.nes"
+PRG0 = ROOT.parent / "nes" / "build" / "faxanadu.nes"
 US_REC = ROOT / "build" / "refnes" / "sound_us"
 
 import test_flow as tf  # noqa: E402  (Shot)

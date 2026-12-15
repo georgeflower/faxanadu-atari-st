@@ -8,7 +8,7 @@ A native **Atari ST (520 STFM, 512 KB, 68000, PAL 50 Hz)** port of **Faxanadu (N
 
 It follows the Zelda 1 port (`georgeflower/zelda1-atarist`): same method, same tools, same rules.
 
-The rest of the repository is chipx86's labelled disassembly of the **US** version (`src/*.asm`, builds with `make` in the root). It is the **spec for every behaviour**: when you need a number (speed, timer, damage, tile id, table), read it there, never guess.
+The `nes/` folder of the repository is chipx86's labelled disassembly of the **US** version (`nes/src/*.asm`, builds with `make -C nes`; the same source as cross-linked web pages in `nes/html`, see `docs/ARCHITECTURE.md` at the top of the repository). It is the **spec for every behaviour**: when you need a number (speed, timer, damage, tile id, table), read it there, never guess.
 
 Status: set-up, the ROM harness, the map data decoder and a viewer that draws one screen with its HUD and the hero on the ST. `src/main.s` is a start-up check that shows 16 colour bars. What comes next is in `PLAN.md`.
 
@@ -27,7 +27,7 @@ Status: set-up, the ROM harness, the map data decoder and a viewer that draws on
 
 The ROM the port reads is **Faxanadu (Europe)**, PAL, because the author's ST is PAL and runs at 50 Hz like the PAL NES: one game tick per VBL. That is plain `make`. **`make NTSC=1`** is the build for **Faxanadu (USA)** (`ext/Faxanadu_USA.nes`, or `ROM_FILE=...`), at the speed of the NTSC NES: 60 Hz, one tick per VBL (below, "The NTSC build").
 
-The disassembly is the USA ROM's first revision, **PRG0** (`make` in the root builds it, `build/faxanadu.nes`; `ext/` is not needed for it). The USA ROM the author has is **PRG1** ("Faxanadu (U) (PRG1)", SHA-1 of the file c01f1019626519187290d9dea1e7a1af57273cfd). They match closely (`tools/rom_diff.py A B`, counts only):
+The disassembly is the USA ROM's first revision, **PRG0** (`make -C nes` builds it, `nes/build/faxanadu.nes`; `ext/` is not needed for it). The USA ROM the author has is **PRG1** ("Faxanadu (U) (PRG1)", SHA-1 of the file c01f1019626519187290d9dea1e7a1af57273cfd). They match closely (`tools/rom_diff.py A B`, counts only):
 
 | bank | what | Europe versus PRG0 | PRG1 versus PRG0 | PRG1 versus Europe |
 | --- | --- | --- | --- | --- |
@@ -47,7 +47,7 @@ So **PRG1 is the Europe ROM with the US sound engine** (bank 5 of PRG0), and the
 
 ## 4. The disassembly
 
-- Build: `make` in the root needs `cc65` (`ca65`, `ld65`); it writes `build/faxanadu.nes`. The file `src/HEADER.asm` is named in capitals because `faxanadu.asm` includes it that way (a lower-case name broke the build on Linux).
+- Build: `make -C nes` (from the top of the repository) needs `cc65` (`ca65`, `ld65`); it writes `nes/build/faxanadu.nes`. The file `nes/src/HEADER.asm` is named in capitals because `faxanadu.asm` includes it that way (a lower-case name broke the build on Linux).
 - Banks (`DEFS.asm`): 0-2 area data (maps), 3 area metadata, 5 audio logic, 6-8 sprites, 9 unused, 10 CHR RAM (tile data), 11 sprite info and palettes, 12 logic, 13 strings, 14 logic, 15 the fixed bank at `$C000`, the biggest (about 30,000 lines).
 - Areas (chipx86's notes, "Levels"): Eolis, Forepaw, Mascon in bank 0; Apolune, Conflate in bank 1; Daybreak, Victim, Evil Fortress in bank 2. The current screen's block data is at `$0600-$06FF`. Blocks have 16 kinds (air, solid, ladder, door, transition up/down/left/right ...). Block data is compressed [format to read in the disassembly].
 - Notes by chipx86: <https://notes.chipx86.com/Projects/Reverse-Engineering+Projects/Faxanadu+Disassembly/-Overview-> (Levels, Sprites, Palettes, Music Scripts, Interaction Scripts, Passwords, Strings, Memory). Tools: <https://github.com/chipx86/faxanatools/>, level editor and format doc <https://github.com/kaimitai/faxedit/>, interaction script tools <https://github.com/kaimitai/FaxIScripts>. Not all of these could be fetched from the cloud session; ask the author to attach what is needed.
@@ -440,7 +440,7 @@ Where things are on the 1 MB machine (the store at the end): the basepage, the i
 ## 6. Tools and layout
 
 ```
-../src/*.asm            the US disassembly (spec)
+../nes/src/*.asm        the US disassembly (spec); ../nes/html the same as web pages
 ../ext/                 your ROM (gitignored)
 Makefile, link.ld       build: as -> ld -> objcopy -> PRG; `make` = `make disk` (the game's disk, built in build/obj), `make viewerdisk` (the same, old name), `make all` (the start-up check), `make check`
 src/main.s              the start-up check (will become the game)

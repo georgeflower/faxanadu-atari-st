@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Compare the ROM you play (the port's data source) with the ROM the disassembly builds (the port's spec).
 
-    rom_diff.py ../build/faxanadu.nes ../ext/Faxanadu_Europe.nes
+    rom_diff.py ../nes/build/faxanadu.nes ../ext/Faxanadu_Europe.nes
 
 Prints the iNES header facts of both and how many bytes of each 16 KB PRG bank differ. It prints counts only, nothing
 from the ROMs, so its output can go into a pull request or the briefing.

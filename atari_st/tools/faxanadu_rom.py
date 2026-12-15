@@ -8,7 +8,7 @@ the fixed bank 15, check the Europe ROM itself (`Rom.differs`). In the US ROM ev
 `Rom.region` says whose sound engine the ROM has (bank 5): "eu" (Faxanadu (Europe), PAL, its note table tuned for the PAL clock) or "us" (Faxanadu
 (USA), NTSC, for `make NTSC=1`), read from the ROM itself: bank 5 starts with `JMP SoundEffects_Init`, which is at the label in the US ROM and elsewhere in
 the Europe one. `Rom.layout` says where banks 12, 13 and 15 have their code and tables: "prg1" (the Europe ROM and the USA ROM's revision PRG1, the one
-the author has: in those banks it is the Europe ROM byte for byte) or "prg0" (the disassembly's own build, `make` in the root, the USA ROM's first
+the author has: in those banks it is the Europe ROM byte for byte) or "prg0" (the disassembly's own build, `make -C nes`, the USA ROM's first
 revision): the start screen's word START is at the label `TEXT_TILES_START` in PRG0 and $44 bytes on in PRG1. Tools that read banks 12 and 13 at fixed
 addresses take the PRG1 (Europe) ones and the label for PRG0 (`Rom.pick`).
 """
@@ -21,10 +21,11 @@ import tempfile
 from dataclasses import dataclass
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[2]   # the repository
+NES = ROOT / "nes"                           # chipx86's disassembly: nes/src/faxanadu.asm, nes/src/ld65.cfg
 CACHE = ROOT / "atari_st" / "build" / "refnes" / "rom_labels.json"
 DEFAULT_ROM = ROOT / "ext" / "Faxanadu_Europe.nes"
-US_ROM = ROOT / "ext" / "Faxanadu_USA.nes"                  # the ROM of `make NTSC=1` (PRG1; the root's `make` builds PRG0 from the disassembly)
+US_ROM = ROOT / "ext" / "Faxanadu_USA.nes"                  # the ROM of `make NTSC=1` (PRG1; `make -C nes` builds PRG0 from the disassembly)
 START_TILES = bytes([0xF2, 0xF3, 0xE0, 0xF1, 0xF3, 0x00])  # "START" in the start screen's tiles, then its end
 EU_START_SHIFT = 0x44                                       # where the Europe ROM has it: TEXT_TILES_START + $44
 BANK = 0x4000
@@ -43,9 +44,9 @@ def build_labels() -> dict[str, Label]:
     """Assemble the US disassembly in a scratch folder and read ld65's debug file."""
     with tempfile.TemporaryDirectory() as tmp:
         obj, dbg = Path(tmp) / "f.o", Path(tmp) / "f.dbg"
-        subprocess.run(["ca65", "-g", "src/faxanadu.asm", "-o", str(obj)], cwd=ROOT, check=True, capture_output=True)
+        subprocess.run(["ca65", "-g", "src/faxanadu.asm", "-o", str(obj)], cwd=NES, check=True, capture_output=True)
         subprocess.run(["ld65", "-C", "src/ld65.cfg", "-o", str(Path(tmp) / "f.nes"), str(obj), "--dbgfile", str(dbg)],
-                       cwd=ROOT, check=True, capture_output=True)
+                       cwd=NES, check=True, capture_output=True)
         text = dbg.read_text()
     segs = {}
     for m in re.finditer(r'^seg\tid=(\d+),name="(PRG\d+)(?:_MIRROR)?",start=0x([0-9A-F]+),size=0x[0-9A-F]+,.*ooffs=(\d+)', text, re.M):

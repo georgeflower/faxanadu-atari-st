@@ -3,7 +3,7 @@
 
     ram_labels.py [OUT.json]       (default atari_st/build/refnes/ram_labels.json)
 
-It assembles the US disassembly in the repository root (needs cc65: ca65 and ld65) into a scratch folder and reads the label
+It assembles the US disassembly in nes/src (needs cc65: ca65 and ld65) into a scratch folder and reads the label
 file ld65 writes. Only names and addresses come out, no ROM data.
 """
 from __future__ import annotations
@@ -15,16 +15,17 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[2]   # the repository
+NES = ROOT / "nes"                           # chipx86's disassembly: nes/src/faxanadu.asm, nes/src/ld65.cfg
 
 
 def ram_labels() -> dict[str, int]:
     with tempfile.TemporaryDirectory() as tmp:
         obj = Path(tmp) / "f.o"
         labels = Path(tmp) / "labels.txt"
-        subprocess.run(["ca65", "-g", "src/faxanadu.asm", "-o", str(obj)], cwd=ROOT, check=True, capture_output=True)
+        subprocess.run(["ca65", "-g", "src/faxanadu.asm", "-o", str(obj)], cwd=NES, check=True, capture_output=True)
         subprocess.run(["ld65", "-C", "src/ld65.cfg", "-o", str(Path(tmp) / "f.nes"), str(obj), "-Ln", str(labels)],
-                       cwd=ROOT, check=True, capture_output=True)
+                       cwd=NES, check=True, capture_output=True)
         out = {}
         for line in labels.read_text().splitlines():
             m = re.match(r"al ([0-9A-F]+) \.(\S+)$", line)

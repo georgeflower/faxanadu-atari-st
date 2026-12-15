@@ -1,7 +1,7 @@
 // Headless NES reference: boots the Faxanadu ROM in jsnes, drives the controller, reads and writes RAM by the
 // disassembly's own label names.
 //
-//   ROM     the ROM to run (default ext/Faxanadu_Europe.nes, never committed). ROM=../../../build/faxanadu.nes runs the US build.
+//   ROM     the ROM to run (default ext/Faxanadu_Europe.nes, never committed). ROM=../../../nes/build/faxanadu.nes runs the US build.
 //   labels  atari_st/build/refnes/ram_labels.json, made by `python3 tools/ram_labels.py` from the disassembly.
 //
 // jsnes runs NTSC timing. Faxanadu's logic is driven by the NMI, so a jsnes frame is one game tick whatever the region;

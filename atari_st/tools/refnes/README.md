@@ -7,7 +7,7 @@ Needs Node, `npm install` in this folder, the ROM in `ext/Faxanadu_Europe.nes` (
 
 `faxanadu.mjs` is the harness: `new Faxanadu()`, `rd`/`wr` by address or by the disassembly's label (`g.rd("Player_PosX_Block")`),
 `run(n)` frames, `hold`/`tap` buttons, `ppm(file)` for a picture, `newGame()` (in play on the first screen) and `newTown()` (through
-the castle door into Eolis, which has screens to both sides). `ROM=../../../build/faxanadu.nes` runs the US build instead.
+the castle door into Eolis, which has screens to both sides). `ROM=../../../nes/build/faxanadu.nes` runs the US build instead.
 
 jsnes runs NTSC timing. The game's logic runs once per NMI, so a jsnes frame is one game tick in either region.
 
