@@ -283,7 +283,7 @@ class DiskTests(unittest.TestCase):
         text = (ROOT / "Makefile").read_text(encoding="utf-8")
         self.assertRegex(text, r"(?m)^\.DEFAULT_GOAL := disk$")
         recipe = re.search(r"(?m)^disk viewerdisk:.*\n((?:\t.*\n)+)", text).group(1)
-        self.assertIn("make_disk.py --game $(DISK) $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)", recipe)
+        self.assertIn("make_disk.py --game \"$(DISK)\" $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)", recipe)
 
     def test_the_disk_has_the_program_in_auto_the_readme_in_the_root_and_the_rest_in_data(self) -> None:
         names = [n for n, _ in self.disk_files()]
