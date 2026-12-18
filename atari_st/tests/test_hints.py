@@ -32,7 +32,7 @@ ESC, TAB, UP_KEY = 0x01, 0x0F, 0x48
 FIRE = 0x80
 JOYPAD = "--defsym JOYPAD=1"
 HINT = "YES=FIRE  NO=ALT"
-BOX_X, BOX_Y, BOX_W = 112, 144, 160                   # the box of a script with a portrait (src/town.s), 48 lines; 56 with the hint
+BOX_X, BOX_Y, BOX_W = 112, 128, 160                   # the box of a script with a portrait (src/town.s), 64 lines, the ROM's; the hint is its fifth line
 TALK = 742                                            # the VBL at which the salesman's message starts (test_town.talk_pokes(64): Up at 740)
 STREET = ["ALL=1", "AREA=0", "SCREEN=1", "HERO=144,144,0,255,0,0,1", "WORLD=1", "HUD=80,80,0,0,0", f"VIEWER_DEFS={JOYPAD} --defsym NO_ENEMIES=1"]
 HELP_SHOT = Path(os.environ.get("HINT_PICTURE", str(ROOT / "build" / "hint_question.png")))    # the question with its hint, 3x (and .1x.png)
@@ -99,24 +99,25 @@ class HintTests(unittest.TestCase):
         bad = [(x, y) for y in range(y0, y1) for x in range(x0, x1) if got[y][x] != want[y][x]]
         self.assertEqual(bad[:5], [], f"{what}: {len(bad)} pixels differ")
 
-    def question_box(self, got, slot: int, hint: bool):
-        """The box of the question as the program draws it: 48 lines (56 with the hint), the text, the hint; the arrow's cell (x 256, line 178) is taken from `got`
-        (it blinks: blank or the question mark)."""
+    def question_box(self, got, slot: int, hint: bool, palette_set: int):
+        """The box of the question as the program draws it: 64 lines, the ROM's frame, the text 8 lines apart from 16 down, the hint in the fifth line;
+        the arrow's cell (x 256, line BOX_Y + 40) is taken from `got` (it blinks: blank or the question mark)."""
         want = [[0] * 320 for _ in range(200)]
-        self.box_layer(want, slot, BOX_X // 16, BOX_Y, BOX_W // 16, 56 if hint else 48)
+        self.box_layer(want, palette_set, BOX_X // 16, BOX_Y, BOX_W // 16, 64)
         rows = self.ask[-1]["rows"] + ([HINT] if hint else [])
-        self.text_layer(want, self.font, slot, [(128 + 8 * c, BOX_Y + 4 + 10 * n, ch, False) for n, row in enumerate(rows) for c, ch in enumerate(row)])
+        self.text_layer(want, self.font, slot, [(128 + 8 * c, BOX_Y + 16 + 8 * n, ch, False) for n, row in enumerate(rows) for c, ch in enumerate(row)])
         q = [[slot if self.font[8 * (ord("?") - 32) + y] >> (7 - x) & 1 else 0 for x in range(8)] for y in range(8)]
-        cell = [got[178 + y][256:264] for y in range(8)]
+        arrow = BOX_Y + 16 + 3 * 8
+        cell = [got[arrow + y][256:264] for y in range(8)]
         self.assertIn(cell, ([[0] * 8] * 8, q), "the arrow's cell is blank or the question mark")
         for y in range(8):
-            want[178 + y][256:264] = cell[y]
+            want[arrow + y][256:264] = cell[y]
         return want
 
     # ------------------------------------------------------------------------------------------------------------------ the question
     def test_the_question_shows_the_keys_and_fire_answers_yes(self) -> None:
-        """The salesman's question, typed: the box is 56 lines, its fifth line "YES=FIRE  NO=ALT" (the text above it as before); fire (A in a box) is yes: the hint goes
-        at once (the 8 lines under the box are the room again, the box is 48 lines), the 50 gold are paid and the power and magic come."""
+        """The salesman's question, typed: the box (the ROM's, 64 lines) has the keys "YES=FIRE  NO=ALT" in its fifth line (the text above it as before); fire (A in a box)
+        is yes: the hint goes at once (the line is blank, the box as it was), the 50 gold are paid and the power and magic come."""
         import hatari_shot as hs
 
         done = TALK + self.ask[-1]["frame"]
@@ -124,18 +125,16 @@ class HintTests(unittest.TestCase):
         shots = self.run_multi(self.meat_args(), self.talk_pokes(64) + press(done + 30, FIRE), caps, "shots_hint_yes")
         (room, _), (asked, w1), (answered, w2), (_, w3) = shots
         self.assertEqual((w1("building_id"), w1("tb_vars+22"), w1("tb_vars+16")), (0, 1, 1), "building 0, the hint is up, a question")
-        slot = asked[BOX_Y][BOX_X + 5]
-        self.assertNotEqual(slot, 0)
-        self.same_in(asked, self.question_box(asked, slot, True), BOX_X, BOX_X + BOX_W, BOX_Y, 200, "the question with the hint")
         pal = hs.read_palette(self.last_log)
+        slot = next(i for i in range(1, 16) if pal[i] & 0x777 == 0x777)       # the text's colour: the first white (text_color_at, the portrait's palette)
+        self.same_in(asked, self.question_box(asked, slot, True, w1("cur_pal")), BOX_X, BOX_X + BOX_W, BOX_Y, BOX_Y + 64, "the question with the hint")
+        self.same_in(asked, room, BOX_X, BOX_X + BOX_W, BOX_Y + 64, 200, "the lines under the box are the room's")
         hs.write_png(HELP_SHOT.with_suffix(".1x.png"), asked, pal)
         scaled = [[c for c in row for _ in range(3)] for row in asked for _ in range(3)]
         hs.write_png(HELP_SHOT, scaled, pal)
         self.assertEqual(w2("tb_vars+22"), 0, "the hint has gone")
-        self.same_in(answered, room, BOX_X, BOX_X + BOX_W, BOX_Y + 48, 200, "the lines under the box are the room's again")
-        want = [[0] * 320 for _ in range(200)]
-        self.box_layer(want, slot, BOX_X // 16, BOX_Y, BOX_W // 16, 48)
-        self.same_in(answered, want, BOX_X, BOX_X + BOX_W, BOX_Y + 40, BOX_Y + 48, "the box's own bottom, no hint")
+        want = self.question_box(answered, slot, False, w1("cur_pal"))
+        self.same_in(answered, want, BOX_X, BOX_X + BOX_W, BOX_Y + 48, BOX_Y + 64, "the hint's line blank again, the box's own bottom")
         state = tt.TownTests.hud(w3)
         self.assertEqual((state["gold"], state["hp"]), (50, 46), "yes: paid, and the power (16 + 30)")
 
@@ -206,14 +205,14 @@ class HintTests(unittest.TestCase):
         self.menu_closes(key(650, TAB), "shots_tab_menu")
 
     def test_the_menu_has_help_with_three_pages(self) -> None:
-        """Tab, Up (from WEAPON to the last entry, HELP), fire: the pages one after the other (fire turns them), each a box of 14 lines (group 4, line 36, 160 by 148)
+        """Tab, Up (from WEAPON to the last entry, HELP), fire: the pages one after the other (fire turns them), each a box of 14 lines (group 4, line 28, 160 by 164)
         with the page's text; after the third fire closes the menu."""
         pokes = key(600, TAB) + press(620, 1) + press(640, FIRE) + press(700, FIRE) + press(760, FIRE) + press(820, FIRE)
         shots = self.run_multi(STREET, pokes, [632, 690, 750, 810, 880], "shots_help")
         top, w0 = shots[0]
-        slot = top[48][50]
+        slot = tv.ViewerTests.bright_slot(self.rom, 0)
         want = [[0] * 320 for _ in range(200)]
-        self.box_layer(want, slot, 3, 48, 5, 128)
+        self.box_layer(want, 0, 3, 48, 5, 128)
         import faxanadu_text as ft
 
         names = ft.menu_strings(self.rom)["top"] + ["HELP"]
@@ -221,9 +220,9 @@ class HintTests(unittest.TestCase):
         self.same_in(top, want, 48, 128, 48, 176, "the top menu with HELP, the arrow on it")
         for page, (rows, _) in enumerate(shots[1:4]):
             want = [[0] * 320 for _ in range(200)]
-            self.box_layer(want, slot, 4, 36, 10, 148)
+            self.box_layer(want, 0, 4, 28, 10, 164)
             self.text_layer(want, self.font, slot, [(80 + 8 * i, 40 + 10 * n, c, False) for n, line in enumerate(help_lines(page)) for i, c in enumerate(line)])
-            self.same_in(rows, want, 64, 224, 36, 184, f"page {page + 1}")
+            self.same_in(rows, want, 64, 224, 28, 192, f"page {page + 1}")
         closed, w4 = shots[4]
         self.same_in(closed, self.plain(w4), 32, 288, 0, 200, "the menu has gone")
 

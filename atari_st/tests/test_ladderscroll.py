@@ -223,12 +223,27 @@ class PortTests(unittest.TestCase):
         self.assertTrue(all(abs(b - a) <= 2 for a, b in zip(lines, lines[1:])), lines)
         self.assertEqual(lines, sorted(lines, reverse=not down), lines)
         self.assertLessEqual(abs(lines[0] - y_off), 2, lines)
-        self.assertTrue(port[end]["rows"] == sc.expected_screen(rom_file, area, target, cam_new, state=state, hero=hero(0 if down else 192, port[end])),
-                        f"{name}: the new screen at VBL {port[end]['vbl']}")
+        # (the new screen: at this VBL the last step's picture is still on show, the pose of the scroll; refresh_screens' has the tick cleared)
+        want = [sc.expected_screen(rom_file, area, target, cam_new, state=state, hero=hero(0 if down else 192, p)) for p in (port[end - 1], port[end])]
+        self.assertTrue(port[end]["rows"] in want, f"{name}: the new screen at VBL {port[end]['vbl']}")
+        later = next(p for p in port[end:] if p["y"] != port[end]["y"] or p["vbl"] == port[end]["vbl"] + 4)
+        self.assertTrue(later["rows"] == sc.expected_screen(rom_file, area, target, cam_new, state=state, hero=hero(later["y"], later)),
+                        f"{name}: the new screen at VBL {later['vbl']}")
         self.assertEqual(port[end]["late"], port[0]["late"], "no late frame")
+        # his pose (the author's video of Fax104: he turned to the side with his shield as the scroll began, and came in so): climbing from the pass
+        # that goes over the edge through the wait and the scroll, not mirrored anew in them, and climbing on the new screen with the movement tick
+        # cleared, as the ROM's first picture there has the climbing tiles, not mirrored
+        self.assertEqual([p["frame"] for p in port[v0:end + 1]], [7] * (end + 1 - v0), f"{name}: the pose in the scroll")
+        self.assertEqual({p["flip"] for p in port[v0:end]}, {port[v0]["flip"]}, f"{name}: mirrored in the scroll")
+        self.assertFalse(port[end]["flip"], f"{name}: mirrored on the new screen")
         # where he is, pass by pass: up to the change as the ROM (the first move of each aligned), and after it from his first move on the new screen
         rom = golden(name)
         t = change(rom)
+        arrive = next(f for f in rom[t:] if not f["black"] and len(f["oam"]) > 1 and f["dir"] == 0xFF)
+        climbing = set(range(0x2C, 0x34))                                           # the climbing frame's tiles (with no armour)
+        self.assertLessEqual({e[1] for e in rom[t - 1]["oam"][1:]}, climbing, f"{name}: the ROM climbs as it goes over")
+        self.assertLessEqual({e[1] for e in arrive["oam"][1:]}, climbing, f"{name}: the ROM comes in climbing")
+        self.assertTrue(all(e[2] & 0x40 == 0 for e in arrive["oam"][1:]), f"{name}: the ROM's arrival is not mirrored")
         r0 = next(i for i, f in enumerate(rom) if f["y"] != rom[0]["y"])
         p0 = next(i for i, p in enumerate(port) if p["y"] != port[0]["y"])
         before = [(f["x"], f["y"], f["flags"] & 0x9F, f["climb"]) for f in rom[r0:t]]

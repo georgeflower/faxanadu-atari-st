@@ -44,11 +44,14 @@ class CycleTests(unittest.TestCase):
         passes = [p["routines"].get("input_poll", [0])[0] + p["routines"].get("input_poll_game", [0])[0] for p in pieces]
         return busy, late[-1] - late[0], [b for b, n in zip(busy, passes) if n == 1]
 
-    def test_a_scroll_with_enemies_has_no_late_frame_and_no_frame_over_65_percent(self) -> None:
+    def test_a_scroll_with_enemies_has_no_late_frame_and_no_frame_over_80_percent(self) -> None:
         # Eolis 4, two Zozuras; he stands at x 236 facing right and walks off the right edge by himself (the scroll starts about VBL 376, its steps end about 450).
+        # The steps of 8 pixels (blit.s h8_steps): the dearest frame is the picture moved one group in place, about 121,000 cycles (76% of a 50 Hz frame,
+        # 91% of a 60 Hz one); it was 65% with the steps of 16.
         busy, late, _ = self.frames(["ALL=1", "AREA=0", "SCREEN=4", "HERO=236,144,0,255,0,0,1", "WORLD=1", "HUD=80,80,0,0,0"], 370, 470, [], "shots_cycles_scroll")
         self.assertEqual(late, 0)
-        self.assertLess(max(busy), 0.65 * ps.FRAME, busy)
+        self.assertLess(max(busy), 0.80 * ps.FRAME, busy)
+        self.assertLess(max(busy), 0.95 * 133600, "it fits a frame of 60 Hz too (make NTSC=1, the hold)")
 
     def test_a_door_has_no_late_frame(self) -> None:
         busy, late, _ = self.frames(["ALL=1", "AREA=0", "SCREEN=0", "HERO=192,144,0,255,0,0,1", "WORLD=1", "HUD=80,80,0,0,0"], 395, 440,

@@ -549,3 +549,463 @@ en_nm_table:                                | for a mask byte m: the long with ~
     .set en_m, en_m + 1
     .endr
     .text
+
+| ---------------------------------------------------------------------------------------------------------------------- .text.ste in the ST builds
+    .ifndef STE_BLIT
+    .section .text.ste,"ax"
+    .even
+ste_base:                                   | (tools/check_reach.py checks this section's branches from here; the STE build's is in steblit.s)
+    .macro H8_CALL sym                      | a call of \sym in .text, which is out of a branch's reach from .text.ste: through the image's start (clobbers a0)
+    lea 771f(%pc), %a0
+771: adda.l #\sym-771b, %a0
+    jsr (%a0)
+    .endm
+| ---------------------------------------------------------------------------------------------- the plain ST's scroll to the side: 8 pixels a step
+| (do_scroll, the ST builds; the STE blits, src/steblit.s. In .text.ste, behind the tables, where the STE build's blitter code is: no other section had the room (link.ld).) A step of 8 pixels every 2 frames, 64 frames as before (16 every 4 did it before; the
+| author's video of Fax104: "the scrolling from one area to the next is much smoother on the NES"). The window shows the strip of the two playfields
+| side by side from pixel S (going right S = the offset, left 256 - offset; the left playfield of the strip is the old one going right, the new one
+| going left). On a step of 16 the screen's groups are the strip's (the copies of before, scroll_copy_half). Between them the window starts in the
+| middle of a group: each of its groups is the low byte of one of the strip's groups and the high byte of the next in every plane, two movep.l
+| reads and two writes (96 cycles a group: a whole window is about 330,000 cycles, two frames). So the first such step (8 pixels) is made in four
+| pieces of 50 lines, two in the last two frames of the wait and two in the step (h8_chunk), and every later one from the picture two steps before
+| in the same screen (the screens take turns): that picture shifted by one group in place (h8_shift, about 115,000), then (h8_fix) the hero's
+| box of two steps before, shifted with it, and the column that comes in are made from the strip as above, and the hero is drawn (scroll_hero).
+| The context (a6, on do_scroll's stack: the variables are out of this section's reach): the left playfield's line at the camera, the right one's,
+| the way (1 right, 0 left), and the addresses of pf_ptr (next_ptr follows it), camera, rect_slots, slot_index and pending_offset.
+    .equ H8_L, 0
+    .equ H8_R, 4
+    .equ H8_DIR, 8
+    .equ H8_RECTS, 12
+    .equ H8_SLOT, 16
+    .equ H8_PF, 20
+    .equ H8_CAM, 24
+    .equ H8_PEND, 28
+    .equ H8_BYTES, 32
+
+| The context's playfields: d1 = the way. Keeps every register.
+h8_ctx:
+    movem.l %d0/%d2-%d3/%a0, -(%sp)
+    movea.l H8_CAM(%a6), %a0
+    move.w (%a0), %d0
+    lsl.w #7, %d0                           | * PF_STRIDE
+    movea.l H8_PF(%a6), %a0
+    move.l (%a0)+, %d2                      | pf_ptr: the old one
+    move.l (%a0), %d3                       | next_ptr: the new one
+    tst.w %d1
+    bne.s 1f
+    exg %d2, %d3                            | going left the new one is the strip's left one
+1:  ext.l %d0
+    add.l %d0, %d2
+    add.l %d0, %d3
+    move.l %d2, H8_L(%a6)
+    move.l %d3, H8_R(%a6)
+    move.w %d1, H8_DIR(%a6)
+    movem.l (%sp)+, %d0/%d2-%d3/%a0
+    rts
+
+| The steps (do_scroll): a4 = the screen to draw into (the wait made half of the first step in it), a6 = the context. a4 comes back as present_swap
+| leaves it. Clobbers d0-d1, d7, a0.
+h8_steps:
+    moveq #1, %d7                           | the step: 1 to 32
+2:  btst #0, %d7
+    bne.w 3f
+    move.w %d7, %d0                         | a multiple of 16: the window from the playfields as before, half a frame each
+    lsr.w #1, %d0
+    moveq #0, %d1
+    H8_CALL scroll_copy_half
+    H8_CALL wait_vbl
+    move.w %d7, %d0
+    lsr.w #1, %d0
+    moveq #1, %d1
+    H8_CALL scroll_copy_half
+    bra.w 5f
+3:  cmpi.w #1, %d7
+    bne.w 4f
+    moveq #2, %d0                           | the first step of 8: the last two pieces (the wait made the first two)
+    bsr.w h8_chunk
+    H8_CALL wait_vbl
+    moveq #3, %d0
+    bsr.w h8_chunk
+    bra.w 5f
+4:  bsr.w h8_shift                          | the others: the picture of two steps before moved one group, then his old box and the new column
+    H8_CALL wait_vbl
+    bsr.w h8_fix
+5:  move.w %d7, %d0
+    lsl.w #3, %d0
+    H8_CALL scroll_hero
+    move.w %d7, %d0
+    lsl.w #3, %d0
+    movea.l H8_PEND(%a6), %a0
+    move.w %d0, (%a0)
+    H8_CALL present_swap
+    addq.w #1, %d7
+    cmpi.w #33, %d7
+    blt.w 2b
+    rts
+
+| The window's groups j0 to j1 - 1 on d3 lines (d3 > 0), the window starting 8 pixels into the strip's group G: a0 = the left playfield's first line, a2 = the
+| right one's, a1 = the screen's (the window's left: + LEFT_BYTES), d0 = G (0 to 15), d1 = j0, d2 = j1. Clobbers d0-d7, a0-a3, a5.
+h8_copy:
+    movem.l %a4/%a6, -(%sp)
+    lea -16(%sp), %sp                       | 0 the left run's entry, 4 its source and destination offsets, 8 the right run's entry, 12 its offsets
+    moveq #15, %d4
+    sub.w %d0, %d4                          | jS = 15 - G: the group of the seam (the low byte the left playfield's last group, the high byte the right one's first)
+    move.w %d2, %d5                         | the left run: j0 to min(j1, jS)
+    cmp.w %d4, %d5
+    ble.s 1f
+    move.w %d4, %d5
+1:  sub.w %d1, %d5                          | its groups
+    move.w %d0, %d6
+    add.w %d1, %d6
+    lsl.w #3, %d6                           | its source: 8 (G + j0)
+    move.w %d1, %d7
+    lsl.w #3, %d7                           | and its destination
+    lea h8_blk_end(%pc), %a6
+    clr.l (%sp)
+    tst.w %d5
+    ble.s 2f
+    lsl.w #4, %d5
+    suba.w %d5, %a6
+    move.l %a6, (%sp)
+2:  move.w %d6, 4(%sp)
+    move.w %d7, 6(%sp)
+    move.w %d4, %d5                         | the seam: -1 when it is not in j0 .. j1 - 1, else its destination
+    lsl.w #3, %d5
+    cmp.w %d1, %d4
+    blt.s 3f
+    cmp.w %d2, %d4
+    blt.s 4f
+3:  moveq #-1, %d5
+4:  addq.w #1, %d4                          | the right run: max(j0, 16 - G) to j1
+    cmp.w %d1, %d4
+    bge.s 5f
+    move.w %d1, %d4
+5:  move.w %d2, %d6
+    sub.w %d4, %d6                          | its groups
+    move.w %d0, %d7
+    add.w %d4, %d7
+    subi.w #16, %d7
+    lsl.w #3, %d7                           | its source: 8 (G + jR0 - 16)
+    lsl.w #3, %d4                           | and its destination
+    lea h8_blk_end(%pc), %a6
+    clr.l 8(%sp)
+    tst.w %d6
+    ble.s 6f
+    lsl.w #4, %d6
+    suba.w %d6, %a6
+    move.l %a6, 8(%sp)
+6:  move.w %d7, 12(%sp)
+    move.w %d4, 14(%sp)
+    move.w %d3, %d6
+    subq.w #1, %d6
+7:  move.l (%sp), %d0                       | each line
+    beq.s 8f
+    movea.l %a0, %a3
+    adda.w 4(%sp), %a3
+    movea.l %a1, %a5
+    adda.w 6(%sp), %a5
+    movea.l %d0, %a6
+    jsr (%a6)
+8:  tst.w %d5
+    bmi.s 9f
+    lea (%a1,%d5.w), %a5
+    movep.l 121(%a0), %d7
+    movep.l %d7, 0(%a5)
+    movep.l 0(%a2), %d7
+    movep.l %d7, 1(%a5)
+9:  move.l 8(%sp), %d0
+    beq.s 10f
+    movea.l %a2, %a3
+    adda.w 12(%sp), %a3
+    movea.l %a1, %a5
+    adda.w 14(%sp), %a5
+    movea.l %d0, %a6
+    jsr (%a6)
+10: lea 128(%a0), %a0
+    lea 128(%a2), %a2
+    lea 160(%a1), %a1
+    dbra %d6, 7b
+    lea 16(%sp), %sp
+    movem.l (%sp)+, %a4/%a6
+    rts
+| A run of groups (entered 16 bytes a group from the end: the last ones of the list are the first groups): a3 = the strip's group of the run's first, a5 = the screen's.
+h8_blk:
+    movep.l 121(%a3), %d7
+    movep.l %d7, 120(%a5)
+    movep.l 128(%a3), %d7
+    movep.l %d7, 121(%a5)
+    movep.l 113(%a3), %d7
+    movep.l %d7, 112(%a5)
+    movep.l 120(%a3), %d7
+    movep.l %d7, 113(%a5)
+    movep.l 105(%a3), %d7
+    movep.l %d7, 104(%a5)
+    movep.l 112(%a3), %d7
+    movep.l %d7, 105(%a5)
+    movep.l 97(%a3), %d7
+    movep.l %d7, 96(%a5)
+    movep.l 104(%a3), %d7
+    movep.l %d7, 97(%a5)
+    movep.l 89(%a3), %d7
+    movep.l %d7, 88(%a5)
+    movep.l 96(%a3), %d7
+    movep.l %d7, 89(%a5)
+    movep.l 81(%a3), %d7
+    movep.l %d7, 80(%a5)
+    movep.l 88(%a3), %d7
+    movep.l %d7, 81(%a5)
+    movep.l 73(%a3), %d7
+    movep.l %d7, 72(%a5)
+    movep.l 80(%a3), %d7
+    movep.l %d7, 73(%a5)
+    movep.l 65(%a3), %d7
+    movep.l %d7, 64(%a5)
+    movep.l 72(%a3), %d7
+    movep.l %d7, 65(%a5)
+    movep.l 57(%a3), %d7
+    movep.l %d7, 56(%a5)
+    movep.l 64(%a3), %d7
+    movep.l %d7, 57(%a5)
+    movep.l 49(%a3), %d7
+    movep.l %d7, 48(%a5)
+    movep.l 56(%a3), %d7
+    movep.l %d7, 49(%a5)
+    movep.l 41(%a3), %d7
+    movep.l %d7, 40(%a5)
+    movep.l 48(%a3), %d7
+    movep.l %d7, 41(%a5)
+    movep.l 33(%a3), %d7
+    movep.l %d7, 32(%a5)
+    movep.l 40(%a3), %d7
+    movep.l %d7, 33(%a5)
+    movep.l 25(%a3), %d7
+    movep.l %d7, 24(%a5)
+    movep.l 32(%a3), %d7
+    movep.l %d7, 25(%a5)
+    movep.l 17(%a3), %d7
+    movep.l %d7, 16(%a5)
+    movep.l 24(%a3), %d7
+    movep.l %d7, 17(%a5)
+    movep.l 9(%a3), %d7
+    movep.l %d7, 8(%a5)
+    movep.l 16(%a3), %d7
+    movep.l %d7, 9(%a5)
+    movep.l 1(%a3), %d7
+    movep.l %d7, 0(%a5)
+    movep.l 8(%a3), %d7
+    movep.l %d7, 1(%a5)
+h8_blk_end:
+    rts
+
+| G for the step d7 (an odd number of 8 pixels): S = 8 d7 going right, 256 - 8 d7 left; G = S / 16. a6 = the context. Out: d0 = G.
+h8_g:
+    move.w %d7, %d0
+    lsl.w #3, %d0
+    tst.w H8_DIR(%a6)
+    bne.s 1f
+    neg.w %d0
+    addi.w #256, %d0
+1:  lsr.w #4, %d0
+    rts
+
+| The first step of 8 pixels, piece d0 (0 to 3: lines 50 d0 to 50 d0 + 49 of the window) into the screen a4. a6 = the context. Keeps every register.
+h8_chunk:
+    movem.l %d0-%d7/%a0-%a3/%a5, -(%sp)
+    mulu.w #50, %d0
+    move.w %d0, %d1
+    lsl.w #7, %d1                           | * 128: the playfields' lines
+    movea.l H8_L(%a6), %a0
+    adda.w %d1, %a0
+    movea.l H8_R(%a6), %a2
+    adda.w %d1, %a2
+    mulu.w #160, %d0
+    lea 16(%a4,%d0.l), %a1                  | (WIN_TOP is 0, LEFT_BYTES 16)
+    move.w %d7, -(%sp)
+    moveq #1, %d7
+    bsr.s h8_g
+    move.w (%sp)+, %d7
+    moveq #0, %d1
+    moveq #16, %d2
+    moveq #50, %d3
+    bsr.w h8_copy
+    movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5
+    rts
+
+| The picture of two steps before in the screen a4 moved one group the way of the scroll (going right the window's groups 1 to 15 to 0 to 14, left 0 to 14 to
+| 1 to 15), 200 lines. a6 = the context. Keeps every register.
+h8_shift:
+    movem.l %d0-%d7/%a0-%a3/%a5, -(%sp)
+    lea 16(%a4), %a1
+    lea 200*160(%a1), %a5
+    tst.w H8_DIR(%a6)
+    beq.s 2f
+1:  movem.l 8(%a1), %d0-%d7/%a2-%a3     | right: the picture goes left
+    movem.l %d0-%d7/%a2-%a3, (%a1)
+    movem.l 48(%a1), %d0-%d7/%a2-%a3
+    movem.l %d0-%d7/%a2-%a3, 40(%a1)
+    movem.l 88(%a1), %d0-%d7/%a2-%a3
+    movem.l %d0-%d7/%a2-%a3, 80(%a1)
+    lea 160(%a1), %a1
+    cmpa.l %a5, %a1
+    bne.s 1b
+    bra.s 9f
+2:  movem.l 80(%a1), %d0-%d7/%a2-%a3     | left: it goes right (from the end of the line, the copies overlap)
+    movem.l %d0-%d7/%a2-%a3, 88(%a1)
+    movem.l 40(%a1), %d0-%d7/%a2-%a3
+    movem.l %d0-%d7/%a2-%a3, 48(%a1)
+    movem.l (%a1), %d0-%d7/%a2-%a3
+    movem.l %d0-%d7/%a2-%a3, 8(%a1)
+    lea 160(%a1), %a1
+    cmpa.l %a5, %a1
+    bne.s 2b
+9:  movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5
+    rts
+
+| After h8_shift, step d7 (odd, 3 or more): the hero's box of two steps before (rect_slots of this screen, moved one group with the picture) and the column that
+| came in (going right the window's last group, left its first) made from the strip. a6 = the context, a4 = the screen. Keeps every register.
+h8_fix:
+    movem.l %d0-%d7/%a0-%a3/%a5, -(%sp)
+    bsr.w h8_g
+    move.w %d0, -(%sp)                      | G (h8_copy clobbers d7, the step)
+    movea.l H8_SLOT(%a6), %a0
+    move.w (%a0), %d0
+    lsl.w #4, %d0
+    movea.l H8_RECTS(%a6), %a0
+    movem.w (%a0,%d0.w), %d0-%d3            | x0, x1, y0, y1 (screen pixels and lines, x1 and y1 not included)
+    moveq #-16, %d4
+    tst.w H8_DIR(%a6)
+    bne.s 1f
+    moveq #16, %d4
+1:  add.w %d4, %d0
+    add.w %d4, %d1
+    subi.w #32, %d0                         | in the window
+    subi.w #33, %d1                         | (the last pixel)
+    bmi.s 8f                                | (all of it left of the window)
+2:  tst.w %d0
+    bpl.s 3f
+    moveq #0, %d0
+3:  asr.w #4, %d0                           | j0
+    asr.w #4, %d1
+    addq.w #1, %d1                          | j1
+    cmpi.w #16, %d1
+    ble.s 4f
+    moveq #16, %d1
+4:  tst.w %d2
+    bpl.s 5f
+    moveq #0, %d2
+5:  cmpi.w #200, %d3
+    ble.s 6f
+    move.w #200, %d3
+6:  sub.w %d2, %d3                          | lines
+    ble.s 8f
+    cmp.w %d0, %d1
+    ble.s 8f
+    move.w %d0, %d5
+    move.w %d1, %d6
+    move.w %d2, %d1
+    lsl.w #7, %d1
+    movea.l H8_L(%a6), %a0
+    adda.w %d1, %a0
+    movea.l H8_R(%a6), %a2
+    adda.w %d1, %a2
+    mulu.w #160, %d2
+    lea 16(%a4,%d2.l), %a1
+    move.w (%sp), %d0
+    move.w %d5, %d1
+    move.w %d6, %d2
+    bsr.w h8_copy
+8:  movea.l H8_L(%a6), %a0                 | the column that came in, all 200 lines
+    movea.l H8_R(%a6), %a2
+    lea 16(%a4), %a1
+    move.w (%sp), %d0
+    moveq #15, %d1
+    moveq #16, %d2
+    tst.w H8_DIR(%a6)
+    bne.s 9f
+    moveq #0, %d1
+    moveq #1, %d2
+9:  move.w #200, %d3
+    bsr.w h8_copy
+    addq.l #2, %sp
+    movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5
+    rts
+
+| draw_box's work (src/text.s): a2 = the package's HUD tiles; the other registers as draw_box's. Keeps every register. In .text.ste in the ST builds (behind the tables; .text and .text.early had no room), in .text.early with the hints in the STE's.
+box_frame:
+    movem.l %d0-%d7/%a0-%a6, -(%sp)
+    mulu.w #STRIDE, %d1
+    lsl.w #3, %d0
+    lea (%a3,%d1.l), %a0
+    adda.w %d0, %a0                         | the box's first line
+    subq.w #2, %d2                          | the groups between the first and the last
+    move.w %d3, %d1                         | the lines
+    subq.w #8, %d3                          | the first line of the bottom tiles
+    moveq #0, %d0                           | the line
+1:  moveq #1, %d4                           | the tiles of this line (left, middle, right) and their line
+    moveq #2, %d5
+    moveq #3, %d6
+    move.w %d0, %d7
+    cmpi.w #8, %d0
+    bcs.s 2f
+    moveq #5, %d4
+    moveq #6, %d6
+    move.w %d0, %d7
+    sub.w %d3, %d7
+    bcc.s 2f
+    moveq #4, %d4                           | the sides (tile 4 is the same on every line; tile 0 is blank)
+    moveq #0, %d5
+    moveq #4, %d6
+    moveq #0, %d7
+2:  lsl.w #2, %d7
+    lsl.w #5, %d4
+    lsl.w #5, %d5
+    lsl.w #5, %d6
+    add.w %d7, %d4
+    add.w %d7, %d5
+    add.w %d7, %d6
+    lea (%a2,%d4.w), %a4                    | (a4 is saved)
+    lea (%a2,%d5.w), %a5
+    lea (%a2,%d6.w), %a6
+    movea.l %a0, %a1
+    exg %a5, %a6                            | (a6 the middle tile, a5 the right one)
+    movea.l %a4, %a3                        | the first group: the left tile and the middle one
+    bsr.s 5f
+    move.l %d4, (%a1)+
+    move.l %d5, (%a1)+
+    movea.l %a6, %a3                        | the groups between: the middle tile twice
+    bsr.s 5f
+    move.w %d2, %d6
+    bra.s 4f
+3:  move.l %d4, (%a1)+
+    move.l %d5, (%a1)+
+4:  dbra %d6, 3b
+    movea.l %a6, %a3                        | the last group: the middle tile and the right one
+    movea.l %a5, %a6
+    bsr.s 5f
+    move.l %d4, (%a1)+
+    move.l %d5, (%a1)
+    lea STRIDE(%a0), %a0
+    addq.w #1, %d0
+    cmp.w %d1, %d0
+    blt.s 1b
+    movem.l (%sp)+, %d0-%d7/%a0-%a6
+    rts
+| a group's four plane words, the left byte of each from a3's tile line and the right from a6's: d4 = planes 0 and 1, d5 = planes 2 and 3.
+5:  move.b (%a3), %d4
+    lsl.w #8, %d4
+    move.b (%a6), %d4
+    swap %d4
+    move.b 1(%a3), %d4
+    lsl.w #8, %d4
+    move.b 1(%a6), %d4
+    move.b 2(%a3), %d5
+    lsl.w #8, %d5
+    move.b 2(%a6), %d5
+    swap %d5
+    move.b 3(%a3), %d5
+    lsl.w #8, %d5
+    move.b 3(%a6), %d5
+    rts
+
+    .text
+    .endif

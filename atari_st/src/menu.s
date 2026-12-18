@@ -334,9 +334,9 @@ menu_draw_top:
 menu_draw_list:
     movem.l %d0-%d4/%a0/%a2, -(%sp)
     moveq #4, %d0
-    moveq #40, %d1
+    moveq #32, %d1                          | (from 32: the first picture is at 44, under the frame's 8 lines)
     moveq #10, %d2
-    move.w #144, %d3
+    move.w #152, %d3
     bsr.w draw_box
     lea menu_name_texts(%pc), %a0
     lea name_base(%pc), %a2
@@ -464,9 +464,9 @@ menu_category:
     tst.w %d7
     bne.s 1f
     moveq #4, %d0                           | nothing in this category: "NO WEAPON" and so on until B
-    moveq #40, %d1
+    moveq #32, %d1
     moveq #10, %d2
-    move.w #144, %d3
+    move.w #152, %d3
     bsr.w draw_box
     lea menu_none_texts(%pc), %a0
     move.w %d5, %d0

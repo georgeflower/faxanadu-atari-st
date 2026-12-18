@@ -124,14 +124,17 @@ class RewardOnTheStTests(unittest.TestCase):
         """Every field of every pass agrees (the kill, the death effect's jumps, the drops, the pick-ups), and the gold and experience are the table's."""
         for ent, (name, area, screen, exp, gold) in BOSSES.items():
             with self.subTest(boss=name):
-                rom, port = self.side(segment(area, screen, "sword"))
+                seg = segment(area, screen, "sword")
+                if (area, screen) == (2, 51):
+                    seg["ram"] = "1"        # (its REPLAY build is over 512 KB since the 8-pixel scroll's code, 17 Dec 2026)
+                rom, port = self.side(seg)
                 self.assertEqual((port[-1]["exp"], port[-1]["gold"]), (exp, gold))
 
     def test_ripasheiku_by_the_deluge_high_up_and_at_the_right_edge(self) -> None:
         """The death effect's jumps from the top of the screen and over its right edge (x wraps as a byte, in the ROM too)."""
         for x, y, how in ((208, 24, "spell"), (232, 24, "sword"), (24, 24, "spell")):
             with self.subTest(x=x, y=y, how=how):
-                rom, port = self.side(segment(2, 51, how, x, y))
+                rom, port = self.side(dict(segment(2, 51, how, x, y), ram="1"))     # (its REPLAY build with these pokes is over 512 KB since the 8-pixel scroll's code, 17 Dec 2026)
                 self.assertEqual((port[-1]["exp"], port[-1]["gold"]), (90, 720))
 
     def test_trunk_21_the_item_first_then_the_coins(self) -> None:

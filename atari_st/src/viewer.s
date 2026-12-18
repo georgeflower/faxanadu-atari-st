@@ -2642,31 +2642,28 @@ do_scroll:
 772:
     .endif
     bsr.w pf_job_set                        | the screen scrolled to is drawn into next_ptr in the first frames of the wait
+    .ifndef STE_BLIT
+    lea -H8_BYTES(%sp), %sp                 | the context of the steps of 8 pixels (blit.s h8_steps): what they need of the variables
+    movea.l %sp, %a6
+    lea pf_ptr(%pc), %a0
+    move.l %a0, H8_PF(%a6)
+    lea camera(%pc), %a0
+    move.l %a0, H8_CAM(%a6)
+    lea rect_slots(%pc), %a0
+    move.l %a0, H8_RECTS(%a6)
+    lea slot_index(%pc), %a0
+    move.l %a0, H8_SLOT(%a6)
+    lea pending_offset(%pc), %a0
+    move.l %a0, H8_PEND(%a6)
+    bsr.w h8_ctx_gate                       | (d1: the way)
+    .endif
     moveq #0, %d0
-    bsr.w scroll_wait                       | 14 frames: the enemies' update of this pass, drawn, then the hero alone
+    bsr.w scroll_wait                       | 14 frames: the enemies' update of this pass, drawn, then the hero alone (the ST: and half the first step of 8 pixels)
     .ifdef STE_BLIT
     bsr.w ste_hscroll_gate                  | (the STE: SCROLL_PX pixels every frame, the window blitted from the two playfields: src/steblit.s)
     .else
-    moveq #1, %d7                           | the step: 1 to 16
-2:  move.w %d7, %d0
-    moveq #0, %d1
-    bsr.w scroll_copy_half
-    bsr.w wait_vbl
-    move.w %d7, %d0
-    moveq #1, %d1
-    bsr.w scroll_copy_half
-    bsr.w wait_vbl
-    bsr.w wait_vbl
-    move.w %d7, %d0
-    bsr.w scroll_hero
-    move.w %d7, %d0
-    lsl.w #4, %d0
-    lea pending_offset(%pc), %a0
-    move.w %d0, (%a0)
-    bsr.w present_swap
-    addq.w #1, %d7
-    cmpi.w #17, %d7
-    blt.s 2b
+    bsr.w h8_steps_gate                     | (blit.s, .text.ste) 32 steps of 8 pixels, 2 frames each
+    lea H8_BYTES(%sp), %sp
     .endif
     | arrived: the new playfield is the one in next_ptr (the shifted old one is rubbish now)
     bsr.w swap_playfields
@@ -2728,7 +2725,6 @@ do_vscroll:
     move.w vscroll_down(%pc), %d6           | (draw_playfield clobbers the registers)
     lea hero_x(%pc), %a0
     move.w 2(%a0), %d7                      | his y on the old screen: he goes with its picture (vs_step)
-    clr.w hero_mtick-hero_x(%a0)            | (Area_ScrollTo clears Player_MovementTick)
     move.w camera(%pc), %d4
     tst.w %d6
     bne.s 5f
@@ -2743,8 +2739,7 @@ do_vscroll:
 6:  lea camera(%pc), %a1
     move.w %d5, (%a1)                       | the camera of the new screen: the hero is drawn with it
     move.w %d4, %d5                         | (the first line)
-    clr.w 6(%a0)
-    clr.w 8(%a0)
+    clr.w 8(%a0)                            | (hero_tick; hero_frame stays: he is drawn climbing through the scroll and comes in climbing, as in the ROM)
     movea.l pf_ptr(%pc), %a2                | the lower playfield: up: next_ptr, down: pf_ptr
     tst.w %d6
     bne.s 7f
@@ -2773,7 +2768,9 @@ do_vscroll:
     bsr.w present_swap
     bra.s 7b
     .endif
-12: bsr.w swap_playfields                   | the new playfield is the one on show now
+12: lea hero_mtick(%pc), %a0
+    clr.w (%a0)                             | (Area_ScrollTo clears Player_MovementTick; after the steps, so that his pose is not mirrored in the scroll)
+    bsr.w swap_playfields                   | the new playfield is the one on show now
     lea pending_vtop(%pc), %a0
     move.w #-1, (%a0)
     lea cur_screen(%pc), %a0
@@ -2783,6 +2780,19 @@ do_vscroll:
     movem.l (%sp)+, %d0-%d7/%a0-%a3/%a5-%a6
     rts
 
+    .ifndef STE_BLIT
+    .macro H8_GATE target                   | a jump to \target in .text.ste (blit.s), out of a branch's reach
+    pea 771f(%pc)
+771: addi.l #\target-771b, (%sp)
+    rts
+    .endm
+h8_ctx_gate:
+    H8_GATE h8_ctx
+h8_steps_gate:
+    H8_GATE h8_steps
+box_frame_gate:
+    H8_GATE box_frame
+    .endif
     .ifdef STE_BLIT
 ste_hscroll_gate:
     STE_GATE ste_hscroll
@@ -2907,15 +2917,12 @@ copy_window_half:
     rts
     .endif
 
-| d0 = the step (1-16): the hero where the picture has moved him to (he stays where he was in the world and the picture moves under
-| him: x = 261 - 16 m for a scroll to the right and 16 m - 20 to the left: where the ROM's sprites are in the pictures it shows, found from jsnes), in the next walk frame.
+| d0 = the offset (8 to 256, a step of 8): the hero where the picture has moved him to (he stays where he was in the world and the picture moves under
+| him: x = 261 - offset for a scroll to the right and offset - 20 to the left: where the ROM's sprites are in the pictures it shows, found from jsnes), in walk frame 1.
 scroll_hero:
     movem.l %d0-%d1/%a0, -(%sp)
     lea hero_x(%pc), %a0
-    move.w %d0, %d1
-    andi.w #1, %d1
-    move.w %d1, 6(%a0)                      | hero_frame: 0 and 1 in turn
-    lsl.w #4, %d0
+    move.w #1, 6(%a0)                       | hero_frame: the ROM's walk frame on a multiple of 8 pixels (it changes every 4: tools/refnes/scrollshot.mjs)
     move.w scroll_dir(%pc), %d1
     beq.s 1f
     neg.w %d0
@@ -4352,6 +4359,13 @@ scroll_wait:
     bne.s 771f
     bsr.w ste_prep_gate                     | (his box, the piece of the playfields under it)
 771:
+    .else
+    tst.w 2(%sp)                            | (the ST, to the side: the first two pieces of the first step of 8 pixels into the screen not on show, blit.s h8_chunk;
+    bne.s 771f                              | the context is do_scroll's a6, saved on the stack)
+    movea.l 52(%sp), %a6
+    moveq #0, %d0
+    bsr.w far_h8_chunk
+771:
     .endif
     bsr.w wait_vbl
     bsr.w sw_poll
@@ -4360,6 +4374,13 @@ scroll_wait:
     tst.w 2(%sp)
     bne.s 772f
     bsr.w ste_prep_gate                     | (his two walk frames over it)
+772:
+    .else
+    tst.w 2(%sp)
+    bne.s 772f
+    movea.l 52(%sp), %a6
+    moveq #1, %d0
+    bsr.w far_h8_chunk
 772:
     .endif
     bsr.w wait_vbl
@@ -4375,6 +4396,12 @@ scroll_wait:
     .ifdef STE_BLIT
 ste_prep_gate:
     STE_GATE ste_scroll_prep
+    .endif
+    .ifndef STE_BLIT
+far_h8_chunk:                               | (blit.s is out of a branch's reach from here)
+    pea 771f(%pc)
+771: addi.l #h8_chunk-771b, (%sp)
+    rts
     .endif
 sw_poll:
     .ifdef JOYPAD

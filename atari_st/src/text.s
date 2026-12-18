@@ -20,7 +20,7 @@
 | text_planes: for each of the four planes a word, $FFFF when the text colour has that plane's bit. The text is white (the author, 12 Nov 2026): the
 | colour is the first white slot (WHITE: $777, $FFF on the STE) of the package's palette (a building's people's palette is the package's, scene_palette), else slot 15. While a
 | portrait is up its own palette is on the hardware: portrait_open sets the planes from it (text_color_at) and text_color leaves them. (The hardware's
-| registers are not read: their unused bits read as noise.) Every palette set has white but Branch's outside set 8.
+| registers are not read: their unused bits read as noise.) Every palette set has white (Branch's outside set 8 too since its merge keeps $30, st_convert.palette_plan).
 text_color:
     move.l %a0, -(%sp)
     .ifdef NPCS
@@ -131,58 +131,18 @@ text_string:
 9:  movem.l (%sp)+, %d0-%d4/%a0-%a2
     rts
 
-| A frame round black: a3 = the screen, d0 = the first group of 16 pixels, d1 = y, d2 = groups, d3 = lines. The frame is two pixels thick.
+| A box with the ROM's frame round black (TextBox_Open: tiles 1, 2, 3 on top, 4 at the sides, 5, 2, 6 at the bottom; they are HUD tiles, drawn in the
+| HUD's palette, so the frame is the package's HUD tiles 1 to 6 as hud.s draws them): a3 = the screen, d0 = the first group of 16 pixels, d1 = y,
+| d2 = groups, d3 = lines (16 or more). The frame is the box's outer 8 pixels, as the ROM's is its outer tiles; what is inside is black.
 draw_box:
-    movem.l %d0-%d7/%a0-%a2, -(%sp)
-    mulu.w #STRIDE, %d1
-    lsl.w #3, %d0
-    lea (%a3,%d1.l), %a0
-    adda.w %d0, %a0
-    lea text_planes(%pc), %a2
-    subq.w #1, %d2                          | the last group
-    moveq #0, %d4                           | the line
-1:  moveq #0, %d7                           | 1 on the top two and the bottom two lines
-    cmpi.w #2, %d4
-    bcs.s 2f
-    move.w %d3, %d6
-    subq.w #2, %d6
-    cmp.w %d6, %d4
-    bcs.s 3f
-2:  moveq #1, %d7
-3:  movea.l %a0, %a1
-    moveq #0, %d5                           | the group
-4:  moveq #0, %d0
-    tst.w %d7
-    beq.s 5f
-    moveq #-1, %d0
-    bra.s 7f
-5:  tst.w %d5
-    bne.s 6f
-    move.w #0xC000, %d0
-    bra.s 7f
-6:  cmp.w %d2, %d5
-    bne.s 7f
-    move.w #0x0003, %d0
-7:  move.w %d0, %d6
-    and.w (%a2), %d6
-    move.w %d6, (%a1)+
-    move.w %d0, %d6
-    and.w 2(%a2), %d6
-    move.w %d6, (%a1)+
-    move.w %d0, %d6
-    and.w 4(%a2), %d6
-    move.w %d6, (%a1)+
-    move.w %d0, %d6
-    and.w 6(%a2), %d6
-    move.w %d6, (%a1)+
-    addq.w #1, %d5
-    cmp.w %d2, %d5
-    ble.s 4b
-    lea STRIDE(%a0), %a0
-    addq.w #1, %d4
-    cmp.w %d3, %d4
-    bne.s 1b
-    movem.l (%sp)+, %d0-%d7/%a0-%a2
+    move.l %a2, -(%sp)
+    movea.l pkg_ptr+PKG_HUD_TILES(%pc), %a2 | (32 bytes a tile: 8 lines of four plane bytes)
+    .ifdef STE_BLIT
+    bsr.w box_frame                         | (src/hint.s)
+    .else
+    bsr.w box_frame_gate                    | (blit.s, .text.ste: .text has no room)
+    .endif
+    movea.l (%sp)+, %a2
     rts
 
 | a3 = the screen that is on show (the one not being drawn into).
@@ -264,7 +224,7 @@ draw_text_box:
     bra.s 1b
 3:  move.w %d4, %d3
     mulu.w #BOX_PITCH, %d3
-    addi.w #8, %d3                          | the height of the box: 4 above, 4 below the lines
+    addi.w #24, %d3                         | the height of the box: the frame (8) and 4 above and below the lines
     move.w #WINDOW_LINES, %d1
     sub.w %d3, %d1
     lsr.w #1, %d1
@@ -276,7 +236,7 @@ draw_text_box:
     moveq #0, %d6
     moveq #96, %d0
     move.w %d4, %d1
-    addq.w #4, %d1
+    addi.w #12, %d1
     bsr.w text_string
     movem.l (%sp)+, %d0-%d4/%a0-%a1
     rts

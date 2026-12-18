@@ -131,9 +131,9 @@ tools/faxanadu_maps.py  areas, screens, blocks, neighbours, block properties, do
 tools/faxanadu_gfx.py   the HUD and letter tiles
 tools/dump_graphics.py  every tile of the ROM as PNG sheets in build/graphics (banks, tilesets in their palettes, labelled sprite groups); needs Pillow
 tools/render_screen.py  draw a screen from the ROM's data; compare with a jsnes picture
-tools/nes_palette.py    the 64 NES colours as jsnes shows them
+tools/nes_palette.py    the 64 NES colours as jsnes shows them (NES_RGB, for comparing with jsnes) and as FCEUX shows them (NES_RGB_ST, what the ST's and STE's colours are made from: 5d)
 tools/faxanadu_sprites.py the hero: tiles, frames, positions (checked against jsnes)
-tools/st_convert.py     NES to ST: one 16-colour palette per palette set, planar block images, sprite images; the STE's colours with `set_ste` (5d')
+tools/st_convert.py     NES to ST: the perceptually nearest ST colour of each NES colour, one 16-colour palette per palette set (merges that keep shading), planar block images, sprite images; the STE's colours with `set_ste` (5d')
 src/ste.s               the STE build's fade on four-bit values (`ste_fade`, 5d')
 tools/build_assets.py   the ST data of one screen from the ROM, for the viewer
 src/frame.s             50 Hz VBL counter, IKBD ring and pad (`wait_vbl`, `input_poll`)

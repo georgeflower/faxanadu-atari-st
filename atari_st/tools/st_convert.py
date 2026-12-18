@@ -14,23 +14,15 @@ import faxanadu_maps as fm
 import faxanadu_rom as fr
 import faxanadu_sprites as fs
 import render_screen as rs
-from nes_palette import NES_RGB
+from nes_palette import NES_RGB, NES_RGB_ST
 
 BLOCK_BYTES = 128
 NO_IMAGE = 0xFFFF
 
 
-# The colours of the intro's and the ending's scenery (`scene=True`), as the author's own NES emulator shows them (measured on his screenshot of the intro: the flat
-# sky, ground and cloud colours, rounded to the ST's three bits a channel). jsnes' table has a pinkish $10 and a yellower $27, which made the clouds and the
-# tree pink and the ground yellow. Everything else, the game's screens and the title included, goes by jsnes' table as before.
-SCENE_RGB = {0x0C: (1, 1, 2), 0x10: (5, 5, 5), 0x17: (5, 2, 1), 0x27: (7, 4, 2)}
-
-# The STE build (`build_assets.py --ste`, the assembly's STE): four bits a channel (4096 colours). Every NES colour becomes the nearest STE colour of the
-# same jsnes table (each channel the nearest of the 16 levels 0, 17 ... 255), and a palette register holds a channel as (v >> 1) | (v & 1) << 3: the STE
-# added its fourth bit as bit 3 of the nibble, so the ST's eight values keep their meaning. The scenery colours above exist only in three bits (the author's
-# screenshot was measured that way): for the STE they are scaled to four (v * 15 / 7, rounded), so 7 stays full.
+# The STE build (`build_assets.py --ste`, the assembly's STE): four bits a channel (4096 colours), and a palette register holds a channel as
+# (v >> 1) | (v & 1) << 3: the STE added its fourth bit as bit 3 of the nibble, so the ST's eight values keep their meaning.
 STE = False
-SCENE_RGB_STE = {n: tuple((v * 15 + 3) // 7 for v in rgb) for n, rgb in SCENE_RGB.items()}
 
 
 def set_ste(on: bool = True) -> None:
@@ -59,28 +51,70 @@ def ste_value(nibble: int) -> int:
     return ((nibble & 7) << 1) | ((nibble >> 3) & 1)
 
 
+def _lab(rgb: tuple[float, float, float]) -> tuple[float, float, float]:
+    """sRGB (0-255) as CIELAB (D65)."""
+    def lin(c: float) -> float:
+        c /= 255.0
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+    r, g, b = (lin(c) for c in rgb)
+    x, y, z = (0.4124 * r + 0.3576 * g + 0.1805 * b) / 0.95047, 0.2126 * r + 0.7152 * g + 0.0722 * b, (0.0193 * r + 0.1192 * g + 0.9505 * b) / 1.08883
+    f = lambda t: t ** (1 / 3) if t > 0.008856 else 7.787 * t + 16 / 116
+    fx, fy, fz = f(x), f(y), f(z)
+    return 116 * fy - 16, 500 * (fx - fy), 200 * (fy - fz)
+
+
+def level_rgb(rgb: tuple[int, int, int], ste: bool | None = None) -> tuple[float, float, float]:
+    """What a colour of the machine's levels (0-7, the STE 0-15) shows, as 8-bit RGB: the levels evenly from black to full."""
+    top = 15 if (STE if ste is None else ste) else 7
+    return tuple(v * 255.0 / top for v in rgb)
+
+
+def colour_distance(a_lab: tuple[float, float, float], b_lab: tuple[float, float, float]) -> float:
+    """The perceptual distance the conversion uses: CIELAB's, with the hue counted double where both colours have colour in them (so a dark blue
+    does not become a purple or a grey of the same lightness: the ST has only eight levels a channel, and in the dark ones the steps are coarse)."""
+    import math
+    dl = a_lab[0] - b_lab[0]
+    c1, c2 = math.hypot(a_lab[1], a_lab[2]), math.hypot(b_lab[1], b_lab[2])
+    da, db = a_lab[1] - b_lab[1], a_lab[2] - b_lab[2]
+    dc = c1 - c2
+    dh2 = max(0.0, da * da + db * db - dc * dc)                     # the hue part of the difference
+    return dl * dl + dc * dc + 4.0 * dh2 * min(1.0, min(c1, c2) / 10.0) + dh2 * (1 - min(1.0, min(c1, c2) / 10.0))
+
+
+_NEAREST: dict = {}
+
+
+def nearest_level(rgb: tuple[int, int, int], ste: bool | None = None) -> tuple[int, int, int]:
+    """The machine's colour (levels) that looks nearest to an 8-bit RGB colour (`colour_distance`)."""
+    ste = STE if ste is None else ste
+    key = (tuple(rgb), ste)
+    if key not in _NEAREST:
+        top = 15 if ste else 7
+        want = _lab(rgb)
+        if not hasattr(nearest_level, "_grid"):
+            nearest_level._grid = {}
+        if top not in nearest_level._grid:
+            nearest_level._grid[top] = [((r, g, b), _lab(level_rgb((r, g, b), ste))) for r in range(top + 1) for g in range(top + 1) for b in range(top + 1)]
+        _NEAREST[key] = min(nearest_level._grid[top], key=lambda e: colour_distance(want, e[1]))[0]
+    return _NEAREST[key]
+
+
 def st_rgb(nes_colour: int, scene: bool = False) -> tuple[int, int, int]:
-    """A NES master colour as the ST's three bits a channel (the STE's four in the STE build)."""
-    if STE:
-        if scene and (nes_colour & 0x3F) in SCENE_RGB_STE:
-            return SCENE_RGB_STE[nes_colour & 0x3F]
-        r, g, b = NES_RGB[nes_colour & 0x3F]
-        return ste_level(r), ste_level(g), ste_level(b)
-    if scene and (nes_colour & 0x3F) in SCENE_RGB:
-        return SCENE_RGB[nes_colour & 0x3F]
-    r, g, b = NES_RGB[nes_colour & 0x3F]
-    return r >> 5, g >> 5, b >> 5
+    """A NES master colour as the ST's three bits a channel (the STE's four in the STE build): the ST colour that looks nearest to the NES
+    colour as common emulators show it (`nes_palette.NES_RGB_ST`, FCEUX's table). `scene` is kept for the callers (the intro's and the ending's
+    colours once had their own values; the table now gives them)."""
+    return nearest_level(NES_RGB_ST[nes_colour & 0x3F])
+
+
+_JSNES_INDEX = {}
+for _n, _rgb in enumerate(NES_RGB):
+    _JSNES_INDEX.setdefault(tuple(_rgb), _n)
 
 
 def st_from_jsnes(rgb: tuple[int, int, int], scene: bool = False) -> tuple[int, int, int]:
-    """The ST colour for a pixel of jsnes' picture (what the tests compare the ST's picture with); `scene` as in `st_rgb`."""
-    if scene:
-        for number, own in (SCENE_RGB_STE if STE else SCENE_RGB).items():
-            if tuple(NES_RGB[number]) == tuple(rgb):
-                return own
-    if STE:
-        return ste_level(rgb[0]), ste_level(rgb[1]), ste_level(rgb[2])
-    return rgb[0] >> 5, rgb[1] >> 5, rgb[2] >> 5
+    """The ST colour for a pixel of jsnes' picture (what the tests compare the ST's picture with): the NES colour jsnes shows that way, converted
+    as `st_rgb` does."""
+    return st_rgb(_JSNES_INDEX[tuple(rgb)], scene)
 
 
 def st_word(rgb: tuple[int, int, int]) -> int:
@@ -136,23 +170,57 @@ def palette_set(rom: fr.Rom, index: int, sprites: str = "outside") -> tuple[list
     return bg, sp
 
 
-def palette_plan(nes_colours: set[int], scene: bool = False) -> PalettePlan:
-    """One slot for each different ST colour; black first. Over 16, the two closest colours are merged until 16 are left
-    (the colour that is used by fewer NES entries goes into the other)."""
+def palette_plan(nes_colours: set[int], scene: bool = False, palettes: list[list[int]] | None = None) -> PalettePlan:
+    """One slot for each different ST colour; black first. Over 16, two colours are merged until 16 are left: the closest two, and of the merges
+    that are as close, the one that costs the NES palettes (`palettes`, the four-colour palettes of the set) the least of their shading. A merge
+    that puts two colours of one palette (a block's dark and light green) on top of each other, or next to each other, loses what the picture
+    shows of that palette; one between colours of different palettes keeps every palette's steps (the HUD's green $19 and the marble's $1B in
+    Trunk's set 6). The cost of a merge is its distance plus that loss (`contrast_loss`); a tie goes to the colour used by fewer NES entries
+    going into the other, as before."""
     by_rgb: dict[tuple[int, int, int], list[int]] = {}
     for c in sorted(nes_colours):
         by_rgb.setdefault(st_rgb(c, scene), []).append(c)
     black = st_rgb(0x0F)
+    white = (channel_max(),) * 3
     by_rgb.setdefault(black, [])
     merged: list[tuple[int, int, int]] = []
 
+    def neutral(c: tuple[int, int, int]) -> bool:
+        import math
+        lab = _lab(level_rgb(c))
+        return math.hypot(lab[1], lab[2]) < 8
+
+    pals = [sorted({c & 0x3F for c in p}) for p in (palettes or [])]
+
     def dist(a: tuple[int, int, int], b: tuple[int, int, int]) -> int:
-        return sum((x - y) ** 2 for x, y in zip(a, b))
+        return perceptual(a, b)
+
+    def colour_of(groups: dict) -> dict[int, tuple[int, int, int]]:
+        return {c: k for k, cs in groups.items() for c in cs}
+
+    def loss(small: tuple[int, int, int], big: tuple[int, int, int]) -> int:
+        before = colour_of(by_rgb)
+        after = dict(before)
+        for c in by_rgb[small]:
+            after[c] = big
+        return contrast_loss(pals, before, after)
 
     while len(by_rgb) > 16:
         keys = [k for k in by_rgb if k != black]
-        a, b = min(((x, y) for i, x in enumerate(keys) for y in keys[i + 1:]), key=lambda p: dist(*p))
-        small, big = (a, b) if len(by_rgb[a]) <= len(by_rgb[b]) else (b, a)
+        best = None
+        for i, x in enumerate(keys):
+            for y in keys[i + 1:]:
+                small, big = (x, y) if len(by_rgb[x]) <= len(by_rgb[y]) else (y, x)
+                d = dist(x, y)
+                if neutral(x) != neutral(y):
+                    d *= 2                                          # a grey turned into a colour, or the other way, shows more than its distance
+                for order, (s_, b_) in enumerate(((small, big), (big, small))):
+                    if s_ == white:
+                        continue                                    # white stays: the text, the HUD's letters and the frames are white
+                    cost = (d + loss(s_, b_), d, order)
+                    if best is None or cost < best[0]:
+                        best = (cost, s_, b_)
+        _, small, big = best
         merged.append((by_rgb[small][0] if by_rgb[small] else -1, by_rgb[big][0], dist(small, big)))
         by_rgb[big] += by_rgb.pop(small)
     order = [black] + sorted(k for k in by_rgb if k != black)
@@ -160,9 +228,26 @@ def palette_plan(nes_colours: set[int], scene: bool = False) -> PalettePlan:
     return PalettePlan(order, slot, merged)
 
 
+def perceptual(a: tuple[int, int, int], b: tuple[int, int, int]) -> int:
+    """How far apart two of the machine's colours look (`colour_distance`, rounded): what the merges of `palette_plan` go by."""
+    return round(colour_distance(_lab(level_rgb(a)), _lab(level_rgb(b))))
+
+
+def contrast_loss(palettes: list[list[int]], before: dict, after: dict) -> int:
+    """What a merge costs the palettes' shading: for each palette the distance of its two closest different colours (0 when two become one), summed
+    over the palettes where that gets smaller (below `near`), as the drop (`perceptual` distances, as `palette_plan`'s)."""
+    def closest(p: list[int], colours: dict) -> int:
+        rgbs = sorted({colours[c] for c in p})
+        if len(rgbs) < len({before[c] for c in p}):
+            return 0
+        return min((perceptual(u, v) for i, u in enumerate(rgbs) for v in rgbs[i + 1:]), default=9999)
+    near = 1200                                                         # (two colours this far apart, about 35 in CIELAB, are told apart well: a drop above it costs nothing)
+    return sum(max(0, min(near, closest(p, before)) - min(near, closest(p, after))) for p in palettes)
+
+
 def plan_for_set(rom: fr.Rom, index: int, sprites: str = "outside") -> PalettePlan:
     bg, sp = palette_set(rom, index, sprites)
-    return palette_plan({c for row in bg + sp for c in row})
+    return palette_plan({c for row in bg + sp for c in row}, palettes=bg + sp)
 
 
 def planar_line(pixels: list[int]) -> bytes:

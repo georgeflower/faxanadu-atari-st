@@ -85,8 +85,9 @@ class DecoderTests(unittest.TestCase):
             plan = sc.plan_for_set(self.rom, index)
             self.assertLessEqual(len(plan.colours), 16, f"palette set {index}")
             self.assertEqual(plan.colours[0], (0, 0, 0))
-            for _small, _big, distance in plan.merged:
-                self.assertLessEqual(distance, 2, f"palette set {index}: two colours {distance} apart were merged")
+            for _small, _big, distance in plan.merged:                  # (st_convert.perceptual: squared CIELAB distance, hue weighted; 1,400 is about 37)
+                self.assertLessEqual(distance, 1400, f"palette set {index}: two colours {distance} apart were merged")
+            self.assertIn((7, 7, 7), plan.colours, f"palette set {index}: white is kept (the text, the HUD's letters)")
 
     def test_the_last_rows_of_the_screen_buffer_are_zero(self) -> None:
         a = self.fm.area(self.rom, 0)

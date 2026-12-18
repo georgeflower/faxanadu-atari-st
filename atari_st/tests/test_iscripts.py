@@ -148,14 +148,17 @@ class IScriptTests(unittest.TestCase):
             for s, (colours, slots, approximated) in zip(self.isc.BUILDING_SETS, self.isc.building_palettes(self.rom, entry)):
                 plan = sc.plan_for_set(self.rom, s)
                 bg, outside = sc.palette_set(self.rom, s)
-                self.assertEqual(approximated, [])
+                # (since the colours of 17 Dec 2026 the portraits of sets 18 and 19 find no spare slot for the brown $17: it is shown as the nearest
+                # colour of the palette, (7, 3, 2) for (5, 2, 0); nothing else is approximated)
+                self.assertTrue(set(approximated) <= ({0x17} if s in (18, 19) else set()), (s, approximated))
                 self.assertEqual(len(colours), 16)
                 for nes in [c for row in bg for c in row] + [c for row in outside[:2] for c in row]:
                     self.assertEqual(colours[plan.slot[nes & 0x3F]], plan.colours[plan.slot[nes & 0x3F]], f"set {s:#x} colour {nes:#x}")
                 sprite = self.isc.sprite_palettes_at(self.rom, entry)
                 for p in range(4):
                     for c in (1, 2, 3):
-                        self.assertEqual(colours[slots[4 * p + c]], sc.st_rgb(sprite[p][c]))
+                        if sprite[p][c] & 0x3F not in approximated:
+                            self.assertEqual(colours[slots[4 * p + c]], sc.st_rgb(sprite[p][c]))
                     self.assertEqual(slots[4 * p], 0)
 
     # --------------------------------------------------------------------------------------------------------------------- portraits
@@ -258,7 +261,8 @@ class IScriptTests(unittest.TestCase):
                         expected = fs.sprite_layer(fs.place(app, sc.ANIM_BASE, sc.ANIM_BASE, 0x40 if mirrored else 0), tiles, nes)
                         self.assertEqual(len(layer), len(expected))
                         for (ex, ey), colour in expected.items():
-                            self.assertEqual(rgb(layer[(ex - sc.ANIM_BASE + sc.ST_LEFT, ey - sc.ANIM_BASE + sc.SPRITE_DY)]), sc.st_rgb(colour), f"entity {ent:#x} frame {f} set {set_number:#x}")
+                            want = sc.st_rgb(colour) if words is not None else plan.colours[plan.slot[colour & 0x3F]]   # (outside: as the set's plan shows it, merges included)
+                            self.assertEqual(rgb(layer[(ex - sc.ANIM_BASE + sc.ST_LEFT, ey - sc.ANIM_BASE + sc.SPRITE_DY)]), want, f"entity {ent:#x} frame {f} set {set_number:#x}")
 
     def test_placements_of_eolis_and_its_buildings(self) -> None:
         places = self.isc.parse_npc_file(self.files["npc.bin"])["places"]

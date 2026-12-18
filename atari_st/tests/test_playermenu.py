@@ -84,7 +84,7 @@ class PlayerMenuTests(unittest.TestCase):
         got = hs.decode_screen(ram, hs.video_base(log))
         want = self.blank()
         slot = self.bright_slot(self.rom, 0)
-        self.box_layer(want, slot, 4, 64, 13, 128)
+        self.box_layer(want, 0, 4, 64, 13, 128)
         glyphs = [(80 + 8 * i, 80 + 16 * k, c, False) for k, label in enumerate(self.status["labels"]) for i, c in enumerate(label)]
         glyphs += [(152 + 8 * i, 80, c, False) for i, c in enumerate(self.status["titles"][5])]
         glyphs += [(152 + 8 * i, 96, c, False) for i, c in enumerate(f"{table[6]:05d}")]
@@ -109,7 +109,7 @@ class PlayerMenuTests(unittest.TestCase):
         got = hs.decode_screen(ram, hs.video_base(log))
         want = self.blank()
         slot = self.bright_slot(self.rom, 0)
-        self.box_layer(want, slot, 4, 64, 13, 128)
+        self.box_layer(want, 0, 4, 64, 13, 128)
         glyphs = [(80 + 8 * i, 80 + 16 * k, c, False) for k, label in enumerate(self.status["labels"]) for i, c in enumerate(label)]
         glyphs += [(152 + 8 * i, 80, c, False) for i, c in enumerate(self.status["titles"][15])]
         glyphs += [(152 + 8 * i, 128, c, False) for i, c in enumerate(self.names[4])]               # the armour is always worn: Leather Armor
@@ -131,14 +131,14 @@ class PlayerMenuTests(unittest.TestCase):
         got = hs.decode_screen(ram, hs.video_base(log))
         want = self.blank()
         slot = self.bright_slot(self.rom, 0)
-        self.box_layer(want, slot, 4, 40, 10, 144)
+        self.box_layer(want, 0, 4, 32, 10, 152)
         glyphs = [(72, 48, ">", False)]
         for i, number in enumerate(numbers):
             index = NAME_BASE[category] + number
             glyphs += [(96 + 8 * k, 48 + 16 * i, c, False) for k, c in enumerate(self.names[index])]
             self.picture(want, index, 80, 44 + 16 * i)
         self.text_layer(want, self.font, slot, glyphs)
-        self.same_in(got, want, 64, 224, 40, 184)
+        self.same_in(got, want, 64, 224, 32, 184)
 
     def test_a_list_has_a_picture_beside_each_name(self) -> None:
         self.list_scene(0, [(0, 1), (1, 2), (2, 3), (24, 3)], [1, 2, 3], "shots_list_w")

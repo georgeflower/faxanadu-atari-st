@@ -238,7 +238,7 @@ def patched_palette(rom: fr.Rom, palette_set: int, sprite: list[list[int]], extr
                 colours[at] = rgb
                 slot_of[rgb] = at
             else:
-                best = min(slot_of, key=lambda k: sum((x - y) ** 2 for x, y in zip(k, rgb)))
+                best = min(slot_of, key=lambda k: sc.perceptual(k, rgb))          # (the colour that looks nearest: st_convert.perceptual)
                 slot_of[rgb] = slot_of[best]
                 approximated.append(c)
     slots = [0] * 16

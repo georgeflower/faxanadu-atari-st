@@ -3,89 +3,114 @@
 | First in .text.early after the playfield's code (viewer.s): code here moves everything behind it together and costs no reach (AGENTS.md 5i).
 
     .section .text.early,"ax"
-| The keys of a yes-or-no question (the author, 3 Dec 2026: the ROM shows only a question mark and wants A or B). When a question has been typed the box
-| grows by 8 lines at the bottom (to 56: 144 + 56 is the window's last line) and its fifth line says which keys answer; the text above is not touched. Drawn once
-| (TB_HINT); tb_hint_off puts the box back when it is answered: the 8 lines under it from the other screen (the scene without the box), the box's own bottom again.
+
+    .ifdef STE_BLIT                         | (the STE: here; the other builds have it in .text.ste, blit.s)
+| draw_box's work (src/text.s): a2 = the package's HUD tiles; the other registers as draw_box's. Keeps every register. At the start of .text.early with the hints: it costs no reach (draw_box is in .text, whose room is used up).
+box_frame:
+    movem.l %d0-%d7/%a0-%a6, -(%sp)
+    mulu.w #STRIDE, %d1
+    lsl.w #3, %d0
+    lea (%a3,%d1.l), %a0
+    adda.w %d0, %a0                         | the box's first line
+    subq.w #2, %d2                          | the groups between the first and the last
+    move.w %d3, %d1                         | the lines
+    subq.w #8, %d3                          | the first line of the bottom tiles
+    moveq #0, %d0                           | the line
+1:  moveq #1, %d4                           | the tiles of this line (left, middle, right) and their line
+    moveq #2, %d5
+    moveq #3, %d6
+    move.w %d0, %d7
+    cmpi.w #8, %d0
+    bcs.s 2f
+    moveq #5, %d4
+    moveq #6, %d6
+    move.w %d0, %d7
+    sub.w %d3, %d7
+    bcc.s 2f
+    moveq #4, %d4                           | the sides (tile 4 is the same on every line; tile 0 is blank)
+    moveq #0, %d5
+    moveq #4, %d6
+    moveq #0, %d7
+2:  lsl.w #2, %d7
+    lsl.w #5, %d4
+    lsl.w #5, %d5
+    lsl.w #5, %d6
+    add.w %d7, %d4
+    add.w %d7, %d5
+    add.w %d7, %d6
+    lea (%a2,%d4.w), %a4                    | (a4 is saved)
+    lea (%a2,%d5.w), %a5
+    lea (%a2,%d6.w), %a6
+    movea.l %a0, %a1
+    exg %a5, %a6                            | (a6 the middle tile, a5 the right one)
+    movea.l %a4, %a3                        | the first group: the left tile and the middle one
+    bsr.s 5f
+    move.l %d4, (%a1)+
+    move.l %d5, (%a1)+
+    movea.l %a6, %a3                        | the groups between: the middle tile twice
+    bsr.s 5f
+    move.w %d2, %d6
+    bra.s 4f
+3:  move.l %d4, (%a1)+
+    move.l %d5, (%a1)+
+4:  dbra %d6, 3b
+    movea.l %a6, %a3                        | the last group: the middle tile and the right one
+    movea.l %a5, %a6
+    bsr.s 5f
+    move.l %d4, (%a1)+
+    move.l %d5, (%a1)
+    lea STRIDE(%a0), %a0
+    addq.w #1, %d0
+    cmp.w %d1, %d0
+    blt.s 1b
+    movem.l (%sp)+, %d0-%d7/%a0-%a6
+    rts
+| a group's four plane words, the left byte of each from a3's tile line and the right from a6's: d4 = planes 0 and 1, d5 = planes 2 and 3.
+5:  move.b (%a3), %d4
+    lsl.w #8, %d4
+    move.b (%a6), %d4
+    swap %d4
+    move.b 1(%a3), %d4
+    lsl.w #8, %d4
+    move.b 1(%a6), %d4
+    move.b 2(%a3), %d5
+    lsl.w #8, %d5
+    move.b 2(%a6), %d5
+    swap %d5
+    move.b 3(%a3), %d5
+    lsl.w #8, %d5
+    move.b 3(%a6), %d5
+    rts
+
+    .endif
+| The keys of a yes-or-no question (the author, 3 Dec 2026: the ROM shows only a question mark and wants A or B). When a question has been typed its
+| fifth line says which keys answer: the box is the ROM's, 64 high, and under the text's four lines (16 to 47) a line of 8 is free above the frame's
+| bottom (56). Drawn once (TB_HINT); tb_hint_off blanks the line again when the question is answered. The text above is not touched.
 tb_hint:
-    movem.l %d0-%d2/%a0/%a3, -(%sp)
+    movem.l %d0-%d2/%a0, -(%sp)
     lea tb_vars(%pc), %a0
     tst.w TB_HINT(%a0)
     bne.s 9f
     move.w #1, TB_HINT(%a0)
-    bsr.w shown_screen
-    movea.l %a3, %a0
-    moveq #0, %d0                           | the top edge's two lines are the new bottom edge
-    moveq #TB_HEIGHT+6, %d1
-    bsr.w tb_copy_line
-    moveq #1, %d0
-    moveq #TB_HEIGHT+7, %d1
-    bsr.w tb_copy_line
-    moveq #TB_HEIGHT-6, %d0                 | a line of the inside (under the text, beside it the two edges)
-    moveq #TB_HEIGHT-5, %d1
-1:  bsr.w tb_copy_line
-    addq.w #1, %d1
-    cmpi.w #TB_HEIGHT+6, %d1
-    bne.s 1b
     lea tb_hint_text(%pc), %a0
-    moveq #0, %d1
+1:  moveq #0, %d1
     moveq #TB_ROWS, %d2                     | the fifth line of the text area
 2:  move.b (%a0)+, %d0
     beq.s 9f
     bsr.w tb_cell_char
     addq.w #1, %d1
     bra.s 2b
-9:  movem.l (%sp)+, %d0-%d2/%a0/%a3
+9:  movem.l (%sp)+, %d0-%d2/%a0
     rts
 
 tb_hint_off:
-    movem.l %d0-%d1/%a0/%a3, -(%sp)
+    movem.l %d0-%d2/%a0, -(%sp)
     lea tb_vars(%pc), %a0
     tst.w TB_HINT(%a0)
-    beq.s 9f
+    beq.s 9b
     clr.w TB_HINT(%a0)
-    bsr.w shown_screen
-    movea.l buf_a(%pc), %a0                 | the other screen: the scene as it was before the box
-    cmpa.l %a0, %a3
-    bne.s 1f
-    movea.l buf_b(%pc), %a0
-1:  moveq #TB_HEIGHT, %d0
-2:  move.w %d0, %d1
-    bsr.w tb_copy_line
-    addq.w #1, %d0
-    cmpi.w #TB_HEIGHT+8, %d0
-    bne.s 2b
-    movea.l %a3, %a0
-    moveq #TB_HEIGHT-6, %d0                 | the inside under the fourth line again, and the bottom edge
-    moveq #TB_HEIGHT-5, %d1
-3:  bsr.w tb_copy_line
-    addq.w #1, %d1
-    cmpi.w #TB_HEIGHT-2, %d1
-    bne.s 3b
-    moveq #0, %d0
-    bsr.w tb_copy_line
-    moveq #1, %d0
-    moveq #TB_HEIGHT-1, %d1
-    bsr.w tb_copy_line
-9:  movem.l (%sp)+, %d0-%d1/%a0/%a3
-    rts
-
-| d0 = a line of the box (counted from its top) in the screen a0, d1 = a line of the box in the screen a3: the box's 160 pixels of it copied. Keeps every register.
-tb_copy_line:
-    movem.l %d0-%d2/%a0-%a1, -(%sp)
-    move.w tb_vars+TB_Y(%pc), %d2
-    add.w %d2, %d0
-    add.w %d2, %d1
-    mulu.w #STRIDE, %d0
-    mulu.w #STRIDE, %d1
-    adda.l %d0, %a0
-    lea TB_GROUP*8(%a0), %a0
-    lea (%a3,%d1.l), %a1
-    lea TB_GROUP*8(%a1), %a1
-    moveq #TB_GROUPS*2-1, %d2
-1:  move.l (%a0)+, (%a1)+
-    dbra %d2, 1b
-    movem.l (%sp)+, %d0-%d2/%a0-%a1
-    rts
+    lea tb_hint_blank(%pc), %a0
+    bra.s 1b
 
 tb_hint_text:                               | 16 characters at most, glyphs the ROM's font has (and the port's '=' and '+': tools/faxanadu_text.py ST_GLYPHS)
     .ifdef JOYPAD
@@ -93,6 +118,8 @@ tb_hint_text:                               | 16 characters at most, glyphs the 
     .else
     .asciz "YES=SPACE NO=ALT"                  | the test builds: Space is A, Alternate (and the stick's fire) B
     .endif
+tb_hint_blank:
+    .asciz "                "
     .even
 
 

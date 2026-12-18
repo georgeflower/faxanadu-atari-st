@@ -23,6 +23,7 @@ def ft_message(rom, number):
 
     return ft.message(rom, number)
 TOS = Path(os.environ.get("TOS") or os.environ.get("TOS_PAL") or "")
+_cache: dict = {}
 FIGHT_INVINCIBLE = 0x100   # Eolis screen 4's fights: the hero faces left at x 200 and the first Zozura walks up from the left; a touch knocks him to the right, and since
                            # knock-backs take him over the edge (the next screen, as in the ROM) he is made invincible for the first 256 frames, so that the blows land where he stands
 START_DELAY = 20           # the VBLs the program takes to unpack the hero's data and make his images before its frame counter starts (hero.s): the scenes' times are from the start of the game
@@ -489,10 +490,10 @@ class ViewerTests(unittest.TestCase):
         bad = [(x, y) for y in range(200) for x in range(288, 304) if rows[y][x] != expected[y][x]]
         self.assertEqual(bad[:5], [], f"the clean copy of the margin: {len(bad)} pixels differ")
 
-    def test_walking_off_the_right_edge_scrolls_to_the_next_screen_in_steps_of_16_pixels(self) -> None:
+    def test_walking_off_the_right_edge_scrolls_to_the_next_screen_in_steps_of_8_pixels(self) -> None:
         self.scroll_test(True)
 
-    def test_walking_off_the_left_edge_scrolls_to_the_next_screen_in_steps_of_16_pixels(self) -> None:
+    def test_walking_off_the_left_edge_scrolls_to_the_next_screen_in_steps_of_8_pixels(self) -> None:
         self.scroll_test(False)
 
     def test_walking_off_the_right_edge_scrolls_in_other_equipment(self) -> None:
@@ -524,7 +525,7 @@ class ViewerTests(unittest.TestCase):
         joy, hero_x = base + sym["input_state"] + 259, base + sym["hero_x"]
         (work / "go.ini").write_text(f"memwrite ${hero_x:x} 0x00 {'0xf1' if to_the_right else '0x00'}\nmemwrite ${joy:x} {'0x08' if to_the_right else '0x04'}\ncont\n", encoding="utf-8")
         (work / "let_go.ini").write_text(f"memwrite ${joy:x} 0x00\ncont\n", encoding="utf-8")
-        moments = [625, 640, 652, 665, 690, 705, 730, 760, 790, 820]
+        moments = [625, 627, 629, 631, 640, 641, 652, 653, 665, 667, 690, 691, 705, 730, 760, 790, 820]
         for v in moments:
             (work / f"cap{v}.ini").write_text(f"savebin {work / f'ram{v}.bin'} 0 $80000\nm $ff8200-$ff8260\ncont\n", encoding="utf-8")
         script = f"b VBL > 599 :once :file {work / 'go.ini'}\nb VBL > 602 :once :file {work / 'let_go.ini'}\n"
@@ -552,22 +553,22 @@ class ViewerTests(unittest.TestCase):
             if cur == 0 and offset == 0:                          # not scrolling yet (or the hero still walks)
                 continue
             seen.add(offset)
-            if offset % 16:
+            if offset % 8:
                 self.fail(f"offset {offset}")
-            if cur == 0:
-                step = offset // 16
-                hero = sc.Hero(261 - offset if to_the_right else offset - 20, 144, armour, shield, weapon, step & 1, to_the_right)
+            if cur == 0:                                          # (steps of 8 pixels on the plain ST: the ROM's walk frame there is 1)
+                hero = sc.Hero(261 - offset if to_the_right else offset - 20, 144, armour, shield, weapon, 1, to_the_right)
                 expected = sc.expected_scroll_screen(rom, 0, 1, target, offset, to_the_right, 0, hero=hero)
             else:
                 hero = sc.Hero(1 if to_the_right else 240, 144, armour, shield, weapon, 0, to_the_right)
                 expected = sc.expected_scroll_screen(rom, 0, target, target, 0, True, 0, hero=hero)
             bad = [(x, y) for y in range(200) for x in range(320) if rows[y][x] != expected[y][x]]
-            if cur == 0 and offset == 16:
+            if cur == 0 and offset <= 16:
                 # The ROM's 8-bit sprite arithmetic wraps or drops cells of a hero this close to the edge (a sword at the far
                 # edge, the body gone); the port clips by position instead (AGENTS.md, deliberate differences): his lines are not compared.
                 bad = [(x, y) for (x, y) in bad if not 120 + 32 - 40 <= y < 180 + 32 - 40]       # (camera 0 now: his lines are 8 lower than at the old camera 40 under the HUD)
             self.assertEqual(bad[:5], [], f"VBL {v}, offset {offset}, screen {cur}: {len(bad)} pixels differ")
         self.assertGreaterEqual(len(seen), 5, f"offsets seen: {sorted(seen)}")
+        self.assertTrue(any(o % 16 == 8 for o in seen) and any(o % 16 == 0 for o in seen), f"steps of 8 and of 16 seen: {sorted(seen)}")
         self.assertEqual(late[-1], late[0], f"frames that took longer than 20 ms during the scroll: {late}")
 
     def test_walking_off_the_top_scrolls_to_the_screen_above(self) -> None:
@@ -1472,12 +1473,43 @@ class ViewerTests(unittest.TestCase):
                     rows[y + dy][x + dx] = slot if lit else 0
 
     @staticmethod
-    def box_layer(rows, slot, group0, y0, groups, lines):
-        """A two-pixel frame round black, as draw_box makes it."""
-        for y in range(y0, y0 + lines):
-            for x in range(16 * group0, 16 * (group0 + groups)):
-                edge = y - y0 < 2 or y - y0 >= lines - 2 or x - 16 * group0 < 2 or x >= 16 * (group0 + groups) - 2
-                rows[y][x] = slot if edge else 0
+    def box_frame(frame):
+        """The frame's tiles (the HUD tiles 0 to 6 of the ROM as 8x8 colour numbers) and the slots of their colours 0 to 3: `frame` is a palette set (its
+        HUD palette, as the package's HUD tiles are drawn) or the three slots of colours 1 to 3 themselves."""
+        import faxanadu_gfx as gfx
+        import faxanadu_rom as fr
+        import render_screen as rs
+        import st_convert as sc
+
+        key = ("frame", frame if isinstance(frame, int) else tuple(frame), sc.STE)
+        if key not in _cache:
+            rom = fr.Rom(ROM)
+            tiles = [rs.decode_tile(t) for t in gfx.hud_tile_data(rom, 16, 0)[:7]]
+            if isinstance(frame, int):
+                plan = sc.plan_for_set(rom, frame)
+                slots = [plan.slot[c & 0x3F] for c in sc.palette_set(rom, frame)[0][sc.ui_palette_row(rom, frame)]]
+            else:
+                slots = [0] + list(frame)
+            _cache[key] = (tiles, slots)
+        return _cache[key]
+
+    @staticmethod
+    def box_layer(rows, frame, group0, y0, groups, lines):
+        """The ROM's frame round black, as draw_box makes it (TextBox_Open's tiles: 1, 2 ... 3 on top, 4 at the sides, 5, 2 ... 6 at the bottom), in the outer 8
+        pixels of the box; `frame` as in box_frame."""
+        tiles, slots = ViewerTests.box_frame(frame)
+        cells = 2 * groups
+        for y in range(lines):
+            if y < 8:
+                row, kinds = y, (1, 2, 3)
+            elif y >= lines - 8:
+                row, kinds = y - (lines - 8), (5, 2, 6)
+            else:
+                row, kinds = 0, (4, 0, 4)
+            for c in range(cells):
+                t = kinds[0] if c == 0 else kinds[2] if c == cells - 1 else kinds[1]
+                for dx in range(8):
+                    rows[y0 + y][16 * group0 + 8 * c + dx] = slots[tiles[t][row][dx]]
 
     @staticmethod
     def bright_slot(rom, palette_index):
@@ -1498,12 +1530,12 @@ class ViewerTests(unittest.TestCase):
 
         slot, font = self.bright_slot(rom, palette_index), ft.font(rom)
         lines = text.split("\n")
-        height = 10 * len(lines) + 8
+        height = 10 * len(lines) + 24
         import st_convert as sc
 
         y0 = sc.ST_TOP + (sc.WINDOW_LINES - height) // 2
-        self.box_layer(rows, slot, 5, y0, 10, height)
-        self.text_layer(rows, font, slot, [(96 + 8 * i, y0 + 4 + 10 * n, c, False) for n, line in enumerate(lines) for i, c in enumerate(line)])
+        self.box_layer(rows, palette_index, 5, y0, 10, height)
+        self.text_layer(rows, font, slot, [(96 + 8 * i, y0 + 12 + 10 * n, c, False) for n, line in enumerate(lines) for i, c in enumerate(line)])
 
     def test_the_p_key_shows_the_mantra_in_a_box_and_a_button_takes_it_away(self) -> None:
         """The ROM's password of the state the game has (a Novice with a dagger and leather armour, no spell), 16 characters to a line, in a box over
@@ -1596,7 +1628,7 @@ class ViewerTests(unittest.TestCase):
         import password_model as pm
 
         slot, font = self.bright_slot(rom, palette_index), ft.font(rom)
-        self.box_layer(rows, slot, 2, 36, 16, 160)
+        self.box_layer(rows, palette_index, 2, 36, 16, 160)
         glyphs = [(88 + 8 * i, 44, c, False) for i, c in enumerate(ft.password_lines(rom)[1])]
         for n in range(66):
             x, y = (96 + 16 * (n & 7), 98 + 10 * (n >> 3)) if n < 64 else (96 if n == 64 else 136, 178)
@@ -1613,7 +1645,7 @@ class ViewerTests(unittest.TestCase):
         import faxanadu_text as ft
 
         slot, font = self.bright_slot(rom, palette_index), ft.font(rom)
-        self.box_layer(rows, slot, 5, 88, 10, 56)
+        self.box_layer(rows, palette_index, 5, 88, 10, 56)
         self.text_layer(rows, font, slot, [(104 + 8 * i, 96, c, selected == 0) for i, c in enumerate("Start")]
                         + [(104 + 8 * i, 114, c, selected == 1) for i, c in enumerate("Enter mantra")])
 

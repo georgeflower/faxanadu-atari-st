@@ -22,8 +22,8 @@ from toolchain import tool as m68k  # m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN
 
 START = 204         # the VBL (counted from the start of the harness run, TOS's boot included) in which the first message's timer is 0: the script starts in the loop's 20th pass
 MARGIN = 16         # A is pressed this many frames after the page is complete
-BOX_X, BOX_GROUPS, BOX_Y, BOX_H = 112, 10, 144, 48        # group 7 of 16 pixels, 160 wide, at the bottom of the window (every script of these tests has a portrait)
-TEXT_X, PITCH = 128, 10
+BOX_X, BOX_GROUPS, BOX_Y, BOX_H = 112, 10, 128, 64        # group 7 of 16 pixels, 160 wide, 64 high (the ROM's box), at the bottom of the window (every script of these tests has a portrait)
+TEXT_X, TEXT_Y, PITCH = 128, 16, 8                        # the text: 16 in and 16 down, 8 lines apart, as the ROM's
 ARROW_X = 256                                              # the cell right of the text where the arrow blinks (blank or the arrow)
 
 
@@ -133,9 +133,9 @@ class TownTests(unittest.TestCase):
         got = hs.decode_screen(ram, hs.video_base(log))
         expected = sc.expected_screen(self.rom, 0, 1, word("camera"), state=state, hero=sc.Hero(144, 144, 0, 255, 0, 0, True))
         slot, font = self.bright_slot(self.rom, 0), __import__("faxanadu_text").font(self.rom)
-        self.box_layer(expected, slot, BOX_X // 16, BOX_Y, BOX_GROUPS, BOX_H)
-        self.text_layer(expected, font, slot, [(TEXT_X + 8 * c, BOX_Y + 4 + PITCH * n, ch, False) for n, row in enumerate(rows) for c, ch in enumerate(row)])
-        top = BOX_Y + 4 + 3 * PITCH                                              # the arrow blinks: its cell is blank or the arrow, nothing else
+        self.box_layer(expected, 0, BOX_X // 16, BOX_Y, BOX_GROUPS, BOX_H)
+        self.text_layer(expected, font, slot, [(TEXT_X + 8 * c, BOX_Y + TEXT_Y + PITCH * n, ch, False) for n, row in enumerate(rows) for c, ch in enumerate(row)])
+        top = BOX_Y + TEXT_Y + 3 * PITCH                                              # the arrow blinks: its cell is blank or the arrow, nothing else
         cell = [[got[y][x] for x in range(ARROW_X, ARROW_X + 8)] for y in range(top, top + 8)]
         shape = [[slot if bits >> (7 - x) & 1 else 0 for x in range(8)] for bits in self.ARROWS[arrow or "down"]]
         self.assertIn(cell, ([[0] * 8] * 8, shape if arrow else [[0] * 8] * 8), f"the arrow cell shows neither blank nor the {arrow} arrow")
@@ -581,11 +581,11 @@ class TownTests(unittest.TestCase):
         import hatari_shot as hs
 
         got = hs.decode_screen(ram, hs.video_base(log))
-        slot = got[112][80]                                                   # the frame's colour: the text colour (not black)
-        self.assertNotEqual(slot, 0, "the frame's top edge is not drawn")
-        self.assertEqual(hs.read_palette(log)[slot] & 0x777, 0x777, "the text and the frames are white (the palette on the hardware while the portrait is up)")
+        pal = hs.read_palette(log)                                            # (the palette on the hardware while the portrait is up)
+        slot = next(i for i in range(1, 16) if pal[i] & 0x777 == 0x777)       # the text's colour: its first white (text_color_at)
+        self.assertEqual(pal[got[113][50]] & 0x777, 0x777, "the frame's white line is white")
         expected = [[0] * 320 for _ in range(200)]
-        self.box_layer(expected, slot, 3, 112, 4, 80)
+        self.box_layer(expected, word("cur_pal"), 3, 112, 4, 80)          # (the ROM's frame in the HUD's colours, which the portrait's palette keeps)
         portrait = por["portraits"][k]
         slots = por["slots"][building_type]
         f = word("portrait_f")
@@ -672,11 +672,10 @@ class TownTests(unittest.TestCase):
         font[8 * (ord(">") - 32):8 * (ord(">") - 32) + 8] = bytes([0x00, 0x10, 0x18, 0xFC, 0xFC, 0x18, 0x10, 0x00])
         names = ft.menu_strings(self.rom)["names"]
         got = hs.decode_screen(ram, hs.video_base(log))
-        slot = got[40][140]
-        self.assertNotEqual(slot, 0)
-        self.assertEqual(hs.read_palette(log)[slot] & 0x777, 0x777, "the shop's text and box are white")
+        pal = hs.read_palette(log)
+        slot = next(i for i in range(1, 16) if pal[i] & 0x777 == 0x777)       # the text's colour: the palette's first white (text_color)
         expected = [[0] * 320 for _ in range(200)]
-        self.box_layer(expected, slot, 7, 40, 10, 4 * 16 + 16)
+        self.box_layer(expected, word("cur_pal"), 7, 40, 10, 4 * 16 + 16)
         entries = [(0x00, 400), (0x90, 160), (0x92, 320), (0x60, 400)]
         for i, (item, price) in enumerate(entries):
             index = itempics.picture_index(item)

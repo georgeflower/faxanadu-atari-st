@@ -10,10 +10,10 @@
 | The code is in .text.early (see link.ld); the tables and variables are in .data.
 |
 | The box. Where the NES has it (X = 10, W = 20, H = 8 tiles: 80 pixels in from the left of the 256-pixel playfield, 160 wide) it is group 7 here (x = 112, the
-| playfield starts 32 pixels in); it is 48 high (four lines of text, BOX_PITCH apart) and sits in the window near the top (y = 8) when the hero stands $40 or
-| more below the window's first line (y - camera; the ROM: y $40 or more), else at the bottom (y = 144), as the ROM moves it out of his way (its Y = 6 or 16 tiles;
+| playfield starts 32 pixels in); it is 64 high, the ROM's 8 tiles, with the ROM's frame (draw_box), and sits in the window near the top (y = 8) when the hero stands $40 or
+| more below the window's first line (y - camera; the ROM: y $40 or more), else at the bottom (y = 128), as the ROM moves it out of his way (its Y = 6 or 16 tiles;
 | the window's own top and bottom are used, 8 lines in); with a portrait it is always at the bottom (the ROM's Y = 16). The text area is 16 columns by 4 lines at the box's
-| x + 16, y + 4. A blinking arrow (down: more after a button, up: the end, a question mark: yes or no) is in the last column's place right of the text, in the bottom line.
+| x + 16, y + 16, 8 lines apart, as the ROM's. A blinking arrow (down: more after a button, up: the end, a question mark: yes or no) is in the last column's place right of the text, in the bottom line.
 |
 | The text. One byte of the message every four frames (`TextBox_ShowNextChar`: the timer is counted each frame, a byte is read when it is a multiple of 4), sound 1 for a
 | character (not for a space, a new line or a pause). A line holds 16 characters; the 17th goes to the next line unless the message ends (or waits) there; a new line byte
@@ -23,7 +23,9 @@
 
     .equ TB_GROUP, 7                        | the box's first group of 16 pixels (x = 112)
     .equ TB_GROUPS, 10                      | its width: 160 pixels
-    .equ TB_HEIGHT, 4*BOX_PITCH+8           | and height
+    .equ TB_PITCH, 8                        | the text's lines, as the ROM's text box: 8 lines apart,
+    .equ TB_TEXT_Y, 16                      | the first 16 under the box's top (the frame's 8 and a blank tile row)
+    .equ TB_HEIGHT, 4*TB_PITCH+32           | and the height: 64, the ROM's 8 tiles
     .equ TB_TOP, WIN_TOP+8                | its y near the top of the window,
     .equ TB_BOTTOM, WIN_TOP+WINDOW_LINES-TB_HEIGHT-8 | and at the bottom
     .equ TB_COLS, 16
@@ -1028,17 +1030,17 @@ bs_arrow:
     bsr.w shown_screen
     lea tb_vars(%pc), %a0
     move.w TB_Y(%a0), %d1
-    addq.w #4, %d1                          | the text area's first line
+    addi.w #TB_TEXT_Y, %d1                  | the text area's first line
     lea blank_arrow(%pc), %a0
     moveq #0, %d6
     move.w #TB_TEXT_X-8, %d0
     bsr.w text_string                       | (both places blank)
-    addi.w #2*BOX_PITCH, %d1
+    addi.w #2*TB_PITCH, %d1
     bsr.w text_string
     move.w %d1, %d2
     move.w shop_cursor(%pc), %d0
     bne.s 1f
-    subi.w #2*BOX_PITCH, %d2
+    subi.w #2*TB_PITCH, %d2
 1:  move.w #TB_TEXT_X-8, %d1
     bsr.w town_arrow
     movem.l (%sp)+, %d0-%d2/%d6/%a0/%a3
@@ -1184,9 +1186,9 @@ tb_cell_char:
 tb_cell:
     lea tb_vars(%pc), %a1
     move.w %d2, %d3
-    mulu.w #BOX_PITCH, %d3
+    mulu.w #TB_PITCH, %d3
     add.w TB_Y(%a1), %d3
-    addq.w #4, %d3                          | the line's y
+    addi.w #TB_TEXT_Y, %d3                  | the line's y
     mulu.w #STRIDE, %d3
     movea.l %a3, %a1
     adda.l %d3, %a1
@@ -1242,7 +1244,7 @@ tb_arrow:
 1:  bsr.w shown_screen
     lea tb_vars(%pc), %a1
     move.w TB_Y(%a1), %d3
-    addi.w #4+3*BOX_PITCH, %d3
+    addi.w #TB_TEXT_Y+3*TB_PITCH, %d3
     mulu.w #STRIDE, %d3
     movea.l %a3, %a1
     adda.l %d3, %a1
@@ -1304,7 +1306,7 @@ tb_arrow_off:
     bsr.w shown_screen
     lea tb_vars(%pc), %a1
     move.w TB_Y(%a1), %d3
-    addi.w #4+3*BOX_PITCH, %d3
+    addi.w #TB_TEXT_Y+3*TB_PITCH, %d3
     mulu.w #STRIDE, %d3
     movea.l %a3, %a1
     adda.l %d3, %a1

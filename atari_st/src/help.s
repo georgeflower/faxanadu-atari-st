@@ -15,10 +15,10 @@
 menu_help:
     movem.l %d0-%d4/%d6/%a0, -(%sp)
     moveq #0, %d4                           | the page
-1:  moveq #4, %d0                           | the box: group 4 (x 64), from line 36, 10 groups, 148 lines (4 above, 14 lines of text, 4 below)
-    moveq #36, %d1
+1:  moveq #4, %d0                           | the box: group 4 (x 64), from line 28, 10 groups, 164 lines (the frame and 4 above, 14 lines of text, 4 and the frame below)
+    moveq #28, %d1
     moveq #10, %d2
-    move.w #148, %d3
+    move.w #164, %d3
     bsr.w draw_box
     lea help_pages(%pc), %a0
     move.w %d4, %d0

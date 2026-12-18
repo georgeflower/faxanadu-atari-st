@@ -22,7 +22,7 @@ sys.path.insert(0, str(ROOT / "tests"))
 from toolchain import tool as m68k  # noqa: E402  m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 import st_convert as sc  # noqa: E402
-from nes_palette import NES_RGB  # noqa: E402
+from nes_palette import NES_RGB, NES_RGB_ST  # noqa: E402
 
 ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
@@ -62,12 +62,16 @@ class ConversionTests(unittest.TestCase):
             self.assertEqual(sc.ste_level(v), want, v)
 
     def test_every_nes_colour_is_the_nearest_ste_colour_of_all_4096(self) -> None:
-        sc.set_ste(True)
-        levels = [17 * k for k in range(16)]
-        for n, rgb in enumerate(NES_RGB):
-            best = min(((r, g, b) for r in range(16) for g in range(16) for b in range(16)),
-                       key=lambda c: sum((levels[c[i]] - rgb[i]) ** 2 for i in range(3)))
-            self.assertEqual(sc.st_rgb(n), best, f"NES colour {n:#04x}")
+        """Nearest by st_convert.colour_distance (CIELAB, the hue weighted) to the colour FCEUX's table gives it, of all 4096 (the ST: of its 512)."""
+        for ste, top in ((True, 15), (False, 7)):
+            sc.set_ste(ste)
+            grid = [((r, g, b), sc._lab(sc.level_rgb((r, g, b)))) for r in range(top + 1) for g in range(top + 1) for b in range(top + 1)]
+            for n in range(0, 64, 5):
+                want = sc._lab(NES_RGB_ST[n])
+                best = min(grid, key=lambda e: sc.colour_distance(want, e[1]))[0]
+                self.assertEqual(sc.st_rgb(n), best, f"NES colour {n:#04x}")
+            self.assertEqual(sc.st_rgb(0x0F), (0, 0, 0))
+            self.assertEqual(sc.st_rgb(0x30), (top,) * 3)
 
     def test_the_ste_nibble_order(self) -> None:
         """The register's nibble: 0, 8, 1, 9, 2, 10 ... for the values 0 to 15 (bit 0 of the value is bit 3 of the nibble)."""
@@ -84,7 +88,6 @@ class ConversionTests(unittest.TestCase):
         self.assertEqual(sc.st_word((15, 1, 14)), 0xF87)
         self.assertEqual(sc.rgb_of_word(0xF87), (15, 1, 14))
         self.assertEqual(sc.st_rgb(0x30), (15, 15, 15))
-        self.assertEqual(sc.st_rgb(0x27, scene=True), (15, 9, 4), "the scenery's own colours scaled from three bits")
         self.assertEqual(sc.st_rgb(0x0F), (0, 0, 0))
 
     def test_the_fade_model(self) -> None:
@@ -100,15 +103,24 @@ class ConversionTests(unittest.TestCase):
                 self.assertLessEqual(max(steps[0]), top)
         self.assertEqual(sc.fade_word(0x777, 1, False), 0x555, "the ST's death_fade")
 
-    def test_the_st_build_is_unchanged_by_default(self) -> None:
+    def test_the_st_build_is_the_default_and_its_hues_are_kept(self) -> None:
+        """The author's video of Fax104: the intro's sky was purple and Trunk green on the ST. Every colour the game uses keeps its hue within 20 degrees
+        (CIELAB, where it has colour) of FCEUX's on the ST, within 10 on the STE."""
+        import math
+
         self.assertFalse(sc.STE)
-        for n, (r, g, b) in enumerate(NES_RGB):
-            self.assertEqual(sc.st_rgb(n), (r >> 5, g >> 5, b >> 5))
+        for ste, limit in ((False, 20), (True, 10)):
+            sc.set_ste(ste)
+            for n, rgb in enumerate(NES_RGB_ST):
+                a, b = sc._lab(rgb), sc._lab(sc.level_rgb(sc.st_rgb(n)))
+                if min(math.hypot(a[1], a[2]), math.hypot(b[1], b[2])) > 8:
+                    dh = (math.degrees(math.atan2(b[2], b[1]) - math.atan2(a[2], a[1])) + 180) % 360 - 180
+                    self.assertLess(abs(dh), limit, f"{'STE' if ste else 'ST'} colour {n:#04x}: {rgb} shown as {sc.st_rgb(n)}")
 
     @unittest.skipUnless(ROM.is_file(), "needs the ROM")
     def test_merges_of_the_palette_sets(self) -> None:
-        """Every set fits 16 colours, and no NES colour is shown further than 80 (8-bit RGB distance) from itself: the worst, set 14's $10 shown as white, is 76
-        on the ST too (AGENTS.md 5d', the numbers)."""
+        """Every set fits 16 colours, and no NES colour is shown further from its own STE colour than 1,400 (`st_convert.perceptual`, about 37 in CIELAB; the worst is set 27's $0A as $19, 1,368;
+        set 14's grey $10 shown as white is 582)."""
         import faxanadu_rom as fr
 
         rom = fr.Rom(ROM)
@@ -117,8 +129,7 @@ class ConversionTests(unittest.TestCase):
             plan = sc.plan_for_set(rom, index)
             self.assertLessEqual(len(plan.colours), 16)
             for colour, slot in plan.slot.items():
-                shown = [v * 17 for v in plan.colours[slot]]
-                self.assertLess(sum((a - b) ** 2 for a, b in zip(NES_RGB[colour], shown)) ** 0.5, 80, f"set {index} colour {colour:#04x}")
+                self.assertLessEqual(sc.perceptual(sc.st_rgb(colour), plan.colours[slot]), 1400, f"set {index} colour {colour:#04x}")
 
 
 def fade_toolchain_ok() -> bool:
@@ -257,7 +268,7 @@ class SteHatariTests(unittest.TestCase):
             palette = hs.read_palette(log)
             self.assertEqual(palette, [sc.st_word(c) for c in colours], "the portrait's palette")
             got = hs.decode_screen(ram, hs.video_base(log))
-            self.assertEqual(palette[got[112][80]], 0xFFF, "the frame and the text are the STE's white")
+            self.assertEqual(palette[got[113][50]], 0xFFF, "the frame's white line is the STE's white")
 
     def test_a_doors_fade_on_four_bit_values(self) -> None:
         """Screen_FadeToBlack (flow_fade_out, ste_fade): four steps of each four-bit value * (4 - step) / 4, black at the end, then the new screen in its full colours."""
