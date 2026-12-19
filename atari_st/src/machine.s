@@ -22,6 +22,8 @@
     .even
 store_base:
     .long 0                                 | the store's first record (0 before store_load)
+mach_top:
+    .long 0                                 | (mach_check) the end of the memory the program may use: p_hitpa, or TOS's screen if that lies below it
 
 | a3 = the basepage. The STE build first: the _MCH cookie says an STE or a later machine and Blitmode says a blitter is there. Then the memory: the
 | image, the basepage, the screens and buffers, the package's room, the people's pictures and the store must fit what TOS gave the program.
@@ -44,9 +46,19 @@ mach_check:
     btst #1, %d0
     beq.s mach_fail
     .endif
+    move.w #2, -(%sp)
+    trap #14                                | Physbase: TOS's screen, where TOWN.DAT will lie (town_buf)
+    addq.l #2, %sp
+    move.l 4(%a3), %d1                      | p_hitpa: the end of the memory the program was given
+    cmp.l %a3, %d0
+    bls.s 1f                                | (the screen below the program: not in its memory)
+    cmp.l %d1, %d0
+    bcc.s 1f                                | (the screen at or above the end: the usual case)
+    move.l %d0, %d1                         | the memory given reaches into TOS's screen: use it only up to the screen (the hero's slots, heroshift.s,
+1:  lea mach_top(%pc), %a0                  | take what is left and ran into TOWN.DAT there: its people and building colours went)
+    move.l %d1, (%a0)
     lea mach_no_memory(%pc), %a2
     move.l #image_size+0x100+BUFFER_BYTES+PACKAGE_SPAN+NPC_RAM_BYTES+STORE_BYTES, %d0
-    move.l 4(%a3), %d1                      | p_hitpa: the end of the memory the program was given
     sub.l %a3, %d1
     cmp.l %d0, %d1
     bcs.s mach_fail

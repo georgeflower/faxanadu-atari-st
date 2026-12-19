@@ -114,7 +114,7 @@ hs_room:
     movem.l %d1-%d2/%a0-%a2, -(%sp)
     move.l #image_size+0x100+BUFFER_BYTES+PACKAGE_SPAN+NPC_RAM_BYTES+STORE_BYTES+1, %d0
     bclr #0, %d0                            | (the store ends below this: the buffers start at the first 256-byte boundary behind the image)
-    move.l 4(%a3), %d1                      | p_hitpa
+    move.l mach_top(%pc), %d1               | p_hitpa, or TOS's screen when the memory given reaches into it (mach_check: TOWN.DAT lies there)
     sub.l %a3, %d1
     sub.l %d0, %d1                          | what is left
     subi.l #HS_INDEX_BYTES+HS_NEED_SLOTS*HS_SLOT_BYTES, %d1

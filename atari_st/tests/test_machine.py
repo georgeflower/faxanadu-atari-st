@@ -28,7 +28,7 @@ import test_viewer as tv  # noqa: E402  (the TOS image)
 from toolchain import tool as m68k  # noqa: E402  m68k-linux-gnu-*, m68k-elf-* or $TOOLCHAIN_PREFIX
 
 NEEDS = ROM.is_file() and shutil.which("hatari") and shutil.which(m68k("as")) and shutil.which("ca65") and tv.TOS.is_file()
-UP, RIGHT, FIRE = 1, 8, 0x80
+UP, LEFT, RIGHT, FIRE = 1, 4, 8, 0x80
 # The VBLs from the push (Up at the building's door; B at the gate of Eolis, which takes the key) to the first VBL that shows the new screen (its
 # colours on): the package from memory, unpacked and attached, and the drawing (these builds have no FLOW, so no fade). The 512 KB build takes 40 and
 # 68 in the same scenes with Hatari's hard drive, whose reads cost no time; on a floppy the reads are seconds.
@@ -267,6 +267,169 @@ class MachineDiskTests(unittest.TestCase):
 
     def test_the_ste_disk_boots_and_plays(self) -> None:
         self.boot("ste")
+
+
+@unittest.skipUnless(NEEDS, "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")
+class MachineTempleTests(unittest.TestCase):
+    """The author's path on the disk program of each machine (the author, Fax101 1mb: "in guru church the guru is not there and the colours are wrong"): a new
+    game from the title, the intro's message, the gate of Eolis, a talk with the walker of screen 1, then left to screen 2 and into the Guru's temple (area 4,
+    palette set 18). The temple must be the 512 KB build's: the same picture and colours, the Guru in his slot, TOWN.DAT and the store as read.
+
+    `top`: the memory TOS gives reaches to the top of the RAM, over TOS's own screen (p_hitpa poked at the program's first instruction). That is how the
+    1 MB ST build lost the Guru: the hero's slots (heroshift.s) take what is left behind the store, ran into TOWN.DAT in TOS's screen and overwrote its
+    people and building colours after some walking (the walker's talk still worked: it came first). mach_check now stops the memory below TOS's screen."""
+
+    TALK = 2950                    # (US EmuTOS, 60 Hz: the times of the disk program on Hatari's hard drive; the 512 KB and 1 MB builds keep them)
+    INSIDE = 4300                  # (busy: the VBLs of walking about after the talk; the door and the temple come that much later)
+
+    @staticmethod
+    def path(busy: int = 0) -> list[tuple[int, str, int]]:
+        p = [(500, "joy", FIRE), (504, "joy", 0), (1500, "joy", RIGHT), (1550, "joy", 0)]
+        p += [(v + d, "joy", FIRE if d == 0 else 0) for v in range(1720, 2550, 50) for d in (0, 4)]    # the intro's message, page by page
+        p += [(2600, "joy", RIGHT), (2740, "joy", 0), (2750, "joy", UP), (2754, "joy", 0)]               # to the gate (x 192), Up: Eolis screen 1
+        p += [(v + d, "joy", UP if d == 0 else 0) for v in range(2860, 2950, 10) for d in (0, 3)]       # Up while the walker passes: his script
+        p += [(v + d, "joy", FIRE if d == 0 else 0) for v in range(3050, 3600, 50) for d in (0, 4)]      # his message, page by page
+        moves = []
+        if busy:                                                       # walking, jumping and swinging about: the hero's slots fill up
+            pattern = [(RIGHT, 14), (LEFT, 14), (RIGHT | FIRE, 9), (LEFT | FIRE, 9), (0, 5), (LEFT, 7), (RIGHT, 7)]
+            v, n = 3650, 0
+            while v < 3650 + busy - 100:
+                stick, length = pattern[n % len(pattern)]
+                moves.append((v, "joy", stick))
+                if n % 3 == 0:
+                    moves += [(v + 1, "key", 0x3801), (v + 3, "key", 0x3800)]                          # Alt: B, the sword
+                v, n = v + length, n + 1
+            moves += [(v, "joy", 0), (3650 + busy - 20, "w:hero_x", 144)]                            # back where he stood
+        p += moves
+        p += [(3700 + busy, "joy", LEFT), (4074 + busy, "joy", 0)]    # left to screen 2, stop at the temple's door (he stands at x 77 to 83)
+        p += [(4072 + busy, "b:npc_slots+2", 208)]                     # (the woman of screen 2 walks about the door: Up would be a talk with her)
+        p += [(v + busy + d, "joy", UP if d == 0 else 0) for v in (4086, 4106, 4126) for d in (0, 4)]    # and Up (again, should he still be turning)
+        return p
+
+    def run_path(self, machine: str, busy: int = 0, top: bool = False) -> dict:
+        import hatari_shot as hs
+        import lz
+
+        work = ROOT / "build" / f"shots_machine_temple_{machine}{'_top' if top else ''}"
+        if work.exists():
+            shutil.rmtree(work)
+        work.mkdir(parents=True)
+        subprocess.run(["make", "-C", str(ROOT), "disk", f"MACHINE={machine}", f"DISK={work / 'DISK.st'}"], check=True, capture_output=True)
+        obj = ROOT / "build" / "obj"
+        sym = symbols(obj / "viewer.elf")
+        image = (obj / "viewer.bin").read_bytes()
+        prg, size, hatari = obj / "VIEWER.PRG", hs.RAM_BYTES[machine], shutil.which("hatari")
+        (work / "c0.ini").write_text(f"savebin {work / 'ram0.bin'} 0 ${size:x}\ncont\n", encoding="utf-8")
+        hs.run_hatari(hatari, tv.TOS, prg, work, 500, "0", f"b VBL > 499 :once :file {work / 'c0.ini'}\n", None, machine=machine)
+        base = (work / "ram0.bin").read_bytes().find(image[sym["start"]:sym["start"] + 48]) - sym["start"]
+        self.assertGreater(base, 0)
+        script = ""
+        if top:                                                        # p_hitpa (the basepage is the 256 bytes in front of the image) = the top of the RAM
+            (work / "top.ini").write_text(f"memwrite ${base - 0x100 + 4:x} 0x{size >> 24 & 255:02x} 0x{size >> 16 & 255:02x} 0x{size >> 8 & 255:02x} 0x00\ncont\n",
+                                          encoding="utf-8")
+            script += f"b pc = ${base + sym['start']:x} :once :file {work / 'top.ini'}\n"
+        for i, (vbl, what, value) in enumerate(self.path(busy)):
+            if what == "joy":
+                text = f"memwrite ${base + sym['input_state'] + 259:x} 0x{value:02x}\ncont\n"
+            elif what == "key":
+                text = f"memwrite ${base + sym['input_state'] + 264 + (value >> 8):x} 0x{value & 255:02x}\ncont\n"
+            else:
+                label, _, offset = what[2:].partition("+")
+                at = base + sym[label] + int(offset or 0)
+                text = (f"memwrite ${at:x} 0x{value >> 8 & 255:02x} 0x{value & 255:02x}\ncont\n" if what[0] == "w" else f"memwrite ${at:x} 0x{value:02x}\ncont\n")
+            (work / f"p{i}.ini").write_text(text, encoding="utf-8")
+            script += f"b VBL > {vbl} :once :file {work / f'p{i}.ini'}\n"
+        caps = {"talk": self.TALK, "door": 4082 + busy, "inside": self.INSIDE + busy}
+        for name, vbl in caps.items():
+            (work / f"{name}.ini").write_text(f"savebin {work / f'{name}.bin'} 0 ${size:x}\nm $ff8200-$ff8260\ncont\n", encoding="utf-8")
+            script += f"b VBL > {vbl} :once :file {work / f'{name}.ini'}\n"
+        log = hs.run_hatari(hatari, tv.TOS, prg, work, max(caps.values()) + 1, "0", script, None, machine=machine)
+        chunks = re.split(r"(?m)^(?=00FF8200:)", log)[1:]
+        self.assertEqual(len(chunks), len(caps))
+        out = {"sym": sym, "base": base, "town": lz.unpack((obj / "TOWN.DAT").read_bytes()),
+               "files": {f.name: f.read_bytes() for f in obj.glob("*.DAT")}}
+        for (name, _), chunk in zip(caps.items(), chunks):
+            ram = (work / f"{name}.bin").read_bytes()
+            out[name] = (ram, hs.decode_screen(ram, hs.video_base(chunk)), hs.read_palette(chunk))
+        return out
+
+    @staticmethod
+    def word(run: dict, shot: str, name: str, size: int = 2, offset: int = 0) -> int:
+        a = run["base"] + run["sym"][name] + offset
+        return int.from_bytes(run[shot][0][a:a + size], "big", signed=size == 2)
+
+    def check_path(self, run: dict) -> None:
+        w = lambda shot, name, size=2, offset=0: self.word(run, shot, name, size, offset)
+        self.assertEqual((w("talk", "cur_area"), w("talk", "cur_screen"), w("talk", "tb_vars", 2, 12)), (0, 1, 0), "Eolis screen 1, the walker's message")
+        self.assertEqual((w("door", "cur_area"), w("door", "cur_screen")), (0, 2), "at the temple's door")
+        self.assertTrue(72 <= w("door", "hero_x") < 88, w("door", "hero_x"))     # (Up takes the door from there; at x 89 and 93 he jumps)
+        self.assertEqual((w("inside", "cur_area"), w("inside", "cur_pal"), w("inside", "cur_screen")), (4, 18, 0), "in the temple")
+        self.assertEqual((w("inside", "hero_x"), w("inside", "hero_y")), (224, 144))
+
+    def check_memory(self, run: dict) -> None:
+        """TOWN.DAT as read, and on the 1 MB machines every record of the store as on the disk."""
+        ram = run["inside"][0]
+        town = self.word(run, "inside", "town_ptr", 4)
+        self.assertNotEqual(town, 0, "TOWN.DAT was loaded")
+        self.assertEqual(ram[town:town + len(run["town"])], run["town"], "TOWN.DAT is as it was read (its people, its building colours)")
+        if "store_base" in run["sym"]:
+            store, kept = self.word(run, "inside", "store_base", 4), 0
+            while ram[store]:
+                name = ram[store:store + 14].split(b"\0")[0].decode()
+                length = int.from_bytes(ram[store + 14:store + 18], "big")
+                self.assertEqual(ram[store + 18:store + 18 + length], run["files"][name], name)
+                store, kept = store + 18 + length + (length & 1), kept + 1
+            self.assertEqual(kept, len(run["files"]) - 1, "every data file but TOWN.DAT is in the store")
+
+    def same_temple(self, got: dict, want: dict) -> None:
+        npc = lambda run: run["inside"][0][run["base"] + run["sym"]["npc_slots"]:run["base"] + run["sym"]["npc_slots"] + 2][0]
+        self.assertNotEqual(npc(want), 0xFF, "the 512 KB build has the Guru")
+        self.assertEqual(npc(got), npc(want), "the Guru is in his slot")
+        self.assertEqual(self.word(got, "inside", "building_id"), self.word(want, "inside", "building_id"))
+        self.assertEqual(want["inside"][2], self.building_colours(want), "the 512 KB build has the building's colours with its people's")
+        self.assertEqual(got["inside"][2], want["inside"][2], "the temple's colours")
+        bad = [(x, y) for y in range(200) for x in range(320) if got["inside"][1][y][x] != want["inside"][1][y][x]]
+        self.assertEqual(bad[:5], [], f"the temple as the 512 KB build shows it ({len(bad)} pixels differ)")
+
+    def test_the_1_mb_st_shows_the_temple_after_a_talk_as_the_512_kb_st_does(self) -> None:
+        want = self.run_path("st512")
+        self.check_path(want)
+        self.check_memory(want)
+        got = self.run_path("st1m")
+        self.check_path(got)
+        self.check_memory(got)
+        self.same_temple(got, want)
+
+    def test_the_1_mb_st_keeps_out_of_tos_screen_when_the_memory_given_reaches_over_it(self) -> None:
+        busy = 1500
+        want = self.run_path("st512", busy)
+        self.check_path(want)
+        got = self.run_path("st1m", busy, top=True)
+        self.check_path(got)
+        self.same_temple(got, want)
+        self.check_memory(got)
+        self.assertLessEqual(self.word(got, "inside", "hs_vars", 4, 8), self.word(got, "inside", "orig_screen", 4), "the hero's slots end below TOS's screen")
+
+    def test_the_ste_has_the_guru_in_the_temple_after_a_talk(self) -> None:
+        """(The STE's colours are its own: the people and the building's colours are compared with the 512 KB build's, the picture is not.)"""
+        want = self.run_path("st512")
+        for top in (False, True):
+            with self.subTest(top=top):
+                got = self.run_path("ste", top=top)
+                self.check_path(got)
+                self.check_memory(got)
+                npc = lambda run: run["inside"][0][run["base"] + run["sym"]["npc_slots"]]
+                self.assertEqual((npc(got), self.word(got, "inside", "building_id")), (npc(want), self.word(want, "inside", "building_id")), "the Guru")
+                self.assertEqual(got["inside"][2], self.building_colours(got), "the building's colours with its people's (scene_palette)")
+
+    @staticmethod
+    def building_colours(run: dict) -> list[int]:
+        """The palette scene_palette puts on in the temple: npc.bin's 16 words of building palette set 18 (TOWN.DAT as the build wrote it)."""
+        inc = (ROOT / "build" / "obj" / "generated" / "iscript.inc").read_text(encoding="utf-8")
+        npc = int(re.search(r"\.equ TOWN_NPC, (\d+)", inc).group(1))
+        town = run["town"]
+        at = npc + int.from_bytes(town[npc + 12:npc + 16], "big") + (18 - 17) * 32
+        return [int.from_bytes(town[at + 2 * i:at + 2 * i + 2], "big") for i in range(16)]
 
 
 if __name__ == "__main__":
