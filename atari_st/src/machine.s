@@ -312,21 +312,21 @@ store_town:
     .asciz "TOWN.DAT"
 mach_no_memory:
     .ifdef STE
-    .asciz "\r\nNot enough memory: this version of the game needs an Atari STE with 1 MB.\r\nPress a key.\r\n"
+    .asciz "\r\nNot enough memory: this version\r\nof the game needs an Atari STE\r\nwith 1 MB.\r\nPress a key.\r\n"
     .else
     .ifdef BLITTER
-    .asciz "\r\nNot enough memory: this version of the game needs an Atari ST with a blitter and 1 MB.\r\nPress a key.\r\n"
+    .asciz "\r\nNot enough memory: this version\r\nof the game needs an Atari ST\r\nwith a blitter and 1 MB.\r\nPress a key.\r\n"
     .else
-    .asciz "\r\nNot enough memory: this version of the game needs an Atari ST with 1 MB.\r\nPress a key.\r\n"
+    .asciz "\r\nNot enough memory: this version\r\nof the game needs an Atari ST\r\nwith 1 MB.\r\nPress a key.\r\n"
     .endif
     .endif
     .ifdef BLITTER
 mach_no_blitter:
-    .asciz "\r\nThis version of the game needs an Atari ST with a blitter.\r\nPress a key.\r\n"
+    .asciz "\r\nThis version of the game needs an\r\nAtari ST with a blitter.\r\nPress a key.\r\n"
     .endif
     .ifdef STE
 mach_no_ste:
-    .asciz "\r\nThis version of the game needs an Atari STE (or a later machine) with its blitter.\r\nPress a key.\r\n"
+    .asciz "\r\nThis version of the game needs an\r\nAtari STE (or a later machine)\r\nwith its blitter.\r\nPress a key.\r\n"
     .endif
     .even
     .text

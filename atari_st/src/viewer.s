@@ -147,7 +147,7 @@ show_cursor:
 loading_text:
     .asciz "LOADING"
 no_memory:
-    .asciz "\r\nNot enough memory: this program needs more than a 520 STFM has free.\r\nPress a key.\r\n"
+    .asciz "\r\nNot enough memory: this program\r\nneeds more than a 520 STFM has free.\r\nPress a key.\r\n"
 no_package:
     .asciz "\r\nThe package file DATA\\A<area>P<palette>.DAT is missing.\r\nPress a key.\r\n"
 data_dirs:                                  | the folders the start-up tries, in order (Dsetpath), and a 0 at the end
