@@ -32,7 +32,9 @@ BUILD_NUMBER := $(shell printf '%03d' $$(git rev-list --count HEAD))
 # the music keep the PAL speed. HOLD= leaves the hold out (the test builds never have it: they run in Hatari at 60 Hz, one step a VBL).
 # MACHINE: the machine the build is for (AGENTS.md 5l). st512 (the default) is the 520 STFM with 512 KB; st1m an ST with 1 MB (MEM1M: every data file is read
 # into memory at start-up, no disk access after that but the save), its disk "Fax### 1mb.st"; ste an STE with 1 MB and the blitter (STE, which implies MEM1M),
-# "Fax### STE.st". With NTSC=1 they are "Fax### 1mb NTSC.st" and "Fax### STE NTSC.st". The program checks at start-up that it has the machine and the memory it needs.
+# "Fax### STE.st"; stblit an ST with 1 MB and a blitter fitted (BLITTER, which implies MEM1M; the STE's blitter code with the ST's colours), "Fax### 1mb blitter.st".
+# With NTSC=1 they are "Fax### 1mb NTSC.st", "Fax### STE NTSC.st" and "Fax### 1mb blitter NTSC.st". The program checks at start-up that it has the
+# machine and the memory it needs.
 # st1m also has HERO_SHIFT: the hero's images are kept shifted for each pixel offset in the memory that is left (src/heroshift.s); not on the STE, which
 # draws with its blitter.
 empty :=
@@ -55,8 +57,18 @@ endif
 MACHINE_DEFS := --defsym STE=1 --defsym STE_POOL_BYTES=$(STE_POOL) --defsym SCROLL_PX=$(SCROLL_PX)
 MACHINE_TAG := $(space)STE
 STE_ASSETS := --ste
+else ifeq ($(MACHINE),stblit)
+# An ST with 1 MB and a blitter fitted (BLITTER: a Mega ST, or an STFM made so): the STE build's blitter, sprite cache and scroll, the ST's colours
+# and no STE pads. SCROLL_PX as for the STE.
+STE_POOL := 16384
+SCROLL_PX ?= 4
+ifeq ($(filter $(SCROLL_PX),1 2 4),)
+$(error SCROLL_PX=$(SCROLL_PX): 4 (the default), 2 or 1)
+endif
+MACHINE_DEFS := --defsym BLITTER=1 --defsym STE_POOL_BYTES=$(STE_POOL) --defsym SCROLL_PX=$(SCROLL_PX)
+MACHINE_TAG := $(space)1mb blitter
 else
-$(error MACHINE=$(MACHINE): st512 (the default), st1m or ste)
+$(error MACHINE=$(MACHINE): st512 (the default), st1m, stblit or ste)
 endif
 NTSC ?=
 HOLD ?= 1
@@ -189,7 +201,7 @@ VIEWER_PRG := $(BUILD_DIR)/VIEWER.PRG
 # The recordings of each ROM are kept in a folder of their own (SOUND_REC); MUSIC_CLOCK is the NES CPU clock the pitches are converted with.
 # The game's disk never goes out silent: diskbuild passes --require, which stops the build when the sounds cannot be made.
 SOUND_ARGS = --record $(SOUND_REQUIRE) --rom $(ROM_FILE) --rec $(SOUND_REC) --clock $(MUSIC_CLOCK) --out $(GENERATED)/sound.bin
-# MEM1M (MACHINE=st1m, ste): the room for the data files the start-up reads into memory (src/machine.s, store_load): every .DAT but TOWN.DAT (read once
+# MEM1M (MACHINE=st1m, stblit, ste): the room for the data files the start-up reads into memory (src/machine.s, store_load): every .DAT but TOWN.DAT (read once
 # into TOS's screen memory as in every build), 18 bytes of name and length and the file (made even) each, and a 0 at the end.
 STORE_BYTES = for f in $(GENERATED)/*.DAT; do case $$f in */TOWN.DAT) ;; *) wc -c < $$f ;; esac; done | awk '{ s += 18 + $$1 + $$1 % 2 } END { print s + 2 + $(or $(STE_POOL),0) }'
 sound:

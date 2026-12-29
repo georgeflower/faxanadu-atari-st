@@ -25,16 +25,17 @@ store_base:
 mach_top:
     .long 0                                 | (mach_check) the end of the memory the program may use: p_hitpa, or TOS's screen if that lies below it
 
-| a3 = the basepage. The STE build first: the _MCH cookie says an STE or a later machine and Blitmode says a blitter is there. Then the memory: the
+| a3 = the basepage. The STE build first: the _MCH cookie says an STE or a later machine and Blitmode says a blitter is there; the build of the ST with a
+| blitter (BLITTER) asks the chip itself (mach_blit_probe). Then the memory: the
 | image, the basepage, the screens and buffers, the package's room, the people's pictures and the store must fit what TOS gave the program.
 mach_check:
     movem.l %d0-%d2/%a0-%a2, -(%sp)
-    .ifdef STE
-    lea mach_no_ste(%pc), %a2
+    .ifdef STE                              | (a2, the message, is set after each call: TOS's traps may change d0-d2 and a0-a2)
     pea mach_cookie(%pc)
     move.w #38, -(%sp)
     trap #14                                | Supexec: d0 = the _MCH cookie, -1 with no cookie jar (TOS before 1.06: not an STE)
     addq.l #6, %sp
+    lea mach_no_ste(%pc), %a2
     tst.l %d0
     bmi.s mach_fail
     cmpi.l #0x00010000, %d0                 | 0 ST, $10000 STE, $10010 Mega STE, $20000 TT, $30000 Falcon
@@ -43,8 +44,18 @@ mach_check:
     move.w #64, -(%sp)
     trap #14                                | Blitmode(-1): bit 1 set when a blitter is there
     addq.l #4, %sp
+    lea mach_no_ste(%pc), %a2
     btst #1, %d0
     beq.s mach_fail
+    .endif
+    .ifdef BLITTER                          | the ST with a blitter: the chip itself is asked (a TOS before 1.02 has no Blitmode, and a blitter fitted by hand
+    pea mach_blit_probe(%pc)                | may not be one TOS looked for): a read of its halftone RAM is a bus error without one
+    move.w #38, -(%sp)
+    trap #14                                | Supexec: d0 = 0 with a blitter, -1 without
+    addq.l #6, %sp
+    lea mach_no_blitter(%pc), %a2
+    tst.l %d0
+    bmi.s mach_fail
     .endif
     move.w #2, -(%sp)
     trap #14                                | Physbase: TOS's screen, where TOWN.DAT will lie (town_buf)
@@ -74,6 +85,23 @@ mach_fail:                                  | a2 = the message
     addq.l #2, %sp
     clr.w -(%sp)
     trap #1                                 | Pterm0
+
+    .ifdef BLITTER
+mach_blit_probe:                            | (supervisor mode, Supexec) d0 = 0 when the blitter's registers answer, -1 on a bus error
+    move.w %sr, -(%sp)
+    ori.w #0x0700, %sr                      | (nothing else may run while the bus error vector is ours)
+    move.l 0x8, %a1                         | the bus error vector
+    movea.l %sp, %a2
+    lea 1f(%pc), %a0
+    move.l %a0, 0x8
+    moveq #-1, %d0
+    tst.w 0xFFFF8A00                        | the first word of the halftone RAM
+    moveq #0, %d0
+1:  movea.l %a2, %sp                        | (a bus error left its 14 bytes on the stack)
+    move.l %a1, 0x8
+    move.w (%sp)+, %sr
+    rts
+    .endif
 
     .ifdef STE
 mach_cookie:                                | (supervisor mode, Supexec) d0 = the value of the cookie _MCH, -1 when there is none
@@ -286,7 +314,15 @@ mach_no_memory:
     .ifdef STE
     .asciz "\r\nNot enough memory: this version of the game needs an Atari STE with 1 MB.\r\nPress a key.\r\n"
     .else
+    .ifdef BLITTER
+    .asciz "\r\nNot enough memory: this version of the game needs an Atari ST with a blitter and 1 MB.\r\nPress a key.\r\n"
+    .else
     .asciz "\r\nNot enough memory: this version of the game needs an Atari ST with 1 MB.\r\nPress a key.\r\n"
+    .endif
+    .endif
+    .ifdef BLITTER
+mach_no_blitter:
+    .asciz "\r\nThis version of the game needs an Atari ST with a blitter.\r\nPress a key.\r\n"
     .endif
     .ifdef STE
 mach_no_ste:

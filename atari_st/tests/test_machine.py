@@ -1,14 +1,14 @@
 """The builds for the bigger machines (AGENTS.md 5l): `make MACHINE=st1m` (an ST with 1 MB, disk "Fax### 1mb.st") and `make MACHINE=ste` (an STE with 1 MB and
-the blitter, "Fax### STE.st"); plain `make` is the 512 KB disk as before.
+the blitter, "Fax### STE.st"), `make MACHINE=stblit` (an ST with 1 MB and a blitter fitted, "Fax### 1mb blitter.st"); plain `make` is the 512 KB disk as before.
 
 - The Makefile: the disk names (also with NTSC=1: "Fax### 1mb NTSC.st", "Fax### STE NTSC.st") and the defsyms (MEM1M=1 and the store's size for st1m, STE=1 for ste).
-- The start-up's checks (src/machine.s, `mach_check`): the 1 MB build on a 512 KB ST and the STE build on an ST say so and wait for a key; on their own
+- The start-up's checks (src/machine.s, `mach_check`): the 1 MB build on a 512 KB ST and the STE build on an ST, the blitter build on an ST without one, say so and wait for a key; on their own
   machines they start.
 - No disk after the start-up (MEM1M): every .DAT file but TOWN.DAT is in memory (the store), and a door into a building and a way out to another area make no
   GEMDOS call at all (Hatari's GEMDOS trace, switched on just before the stick is pushed) and show the new screen this many VBLs after the push.
 - Each disk boots in Hatari on its machine (no hard drive), the title starts a new game and the hero walks.
 
-`machine` in `hatari_shot.run_hatari` and `test_viewer.ViewerTests.run_scenario` (or FAX_MACHINE) runs any scene on st512, st1m or ste."""
+`machine` in `hatari_shot.run_hatari` and `test_viewer.ViewerTests.run_scenario` (or FAX_MACHINE) runs any scene on st512, st1m, stblit or ste."""
 from __future__ import annotations
 
 import os
@@ -54,8 +54,9 @@ class MachineMakeTests(unittest.TestCase):
 
     def test_each_machine_and_speed_has_its_own_disk_name(self) -> None:
         n = build_number()
-        for args, tag in (((), ""), (("MACHINE=st512",), ""), (("MACHINE=st1m",), " 1mb"), (("MACHINE=ste",), " STE"),
-                          (("NTSC=1",), " NTSC"), (("NTSC=1", "MACHINE=st1m"), " 1mb NTSC"), (("NTSC=1", "MACHINE=ste"), " STE NTSC")):
+        for args, tag in (((), ""), (("MACHINE=st512",), ""), (("MACHINE=st1m",), " 1mb"), (("MACHINE=ste",), " STE"), (("MACHINE=stblit",), " 1mb blitter"),
+                          (("NTSC=1",), " NTSC"), (("NTSC=1", "MACHINE=st1m"), " 1mb NTSC"), (("NTSC=1", "MACHINE=ste"), " STE NTSC"),
+                          (("NTSC=1", "MACHINE=stblit"), " 1mb blitter NTSC")):
             with self.subTest(args=args):
                 out = self.dry(*args).stdout
                 self.assertIn(f"build/Fax{n}{tag}.st", out)
@@ -74,6 +75,12 @@ class MachineMakeTests(unittest.TestCase):
         self.assertIn("--defsym STE=1", ste)                       # (STE implies MEM1M in src/viewer.s)
         self.assertIn("--defsym STORE_BYTES=", ste)
         self.assertNotIn("HERO_SHIFT", ste)
+        blit = self.dry("MACHINE=stblit").stdout
+        self.assertIn("--defsym BLITTER=1", blit)                  # (BLITTER implies MEM1M and the blitter's code in src/viewer.s)
+        self.assertIn("--defsym STORE_BYTES=", blit)
+        self.assertNotIn("STE=1", blit)
+        self.assertNotIn("--ste", blit)                            # (the ST's colours)
+        self.assertNotIn("HERO_SHIFT", blit)
 
     def test_an_unknown_machine_stops_the_build(self) -> None:
         result = self.dry("MACHINE=falcon")
@@ -121,8 +128,13 @@ class MachineStartTests(unittest.TestCase):
         self.said(log, base, sym, "mach_no_ste")
         self.assertEqual(self.frames(ram, base, sym), 0, "the game did not start")
 
+    def test_the_blitter_build_on_an_st_without_a_blitter_says_it_needs_one(self) -> None:
+        sym, base, ram, log = self.start("stblit", "st1m", "shots_machine_stblit_on_st")
+        self.said(log, base, sym, "mach_no_blitter")
+        self.assertEqual(self.frames(ram, base, sym), 0, "the game did not start")
+
     def test_each_build_starts_on_its_own_machine(self) -> None:
-        for machine in ("st1m", "ste"):
+        for machine in ("st1m", "stblit", "ste"):
             with self.subTest(machine=machine):
                 sym, base, ram, log = self.start(machine, machine, f"shots_machine_{machine}_start")
                 self.assertNotIn("Cnecin", log, "no message")
@@ -187,15 +199,15 @@ class MachineDoorTests(unittest.TestCase):
         self.assertEqual(len(palettes), 121)
         black = next(i for i, p in enumerate(palettes) if not any(p))
         shown = next(i for i, p in enumerate(palettes) if i > black and any(p[:15]))
-        self.assertEqual(shown, (DOOR_VBLS_STE if machine == "ste" else DOOR_VBLS)[scene], f"the new screen {shown} VBLs after the push (black from {black})")
+        self.assertEqual(shown, (DOOR_VBLS_STE if machine in ("ste", "stblit") else DOOR_VBLS)[scene], f"the new screen {shown} VBLs after the push (black from {black})")
 
     def test_a_door_into_a_building_reads_nothing_from_the_disk(self) -> None:
-        for machine in ("st1m", "ste"):
+        for machine in ("st1m", "stblit", "ste"):
             with self.subTest(machine=machine):
                 self.check("building", machine)
 
     def test_a_way_out_to_another_area_reads_nothing_from_the_disk(self) -> None:
-        for machine in ("st1m", "ste"):
+        for machine in ("st1m", "stblit", "ste"):
             with self.subTest(machine=machine):
                 self.check("area", machine)
 
@@ -267,6 +279,9 @@ class MachineDiskTests(unittest.TestCase):
 
     def test_the_ste_disk_boots_and_plays(self) -> None:
         self.boot("ste")
+
+    def test_the_blitter_st_disk_boots_and_plays(self) -> None:
+        self.boot("stblit")
 
 
 @unittest.skipUnless(NEEDS, "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS or TOS_PAL)")

@@ -39,6 +39,17 @@
     .equ SPLASH, 1
     .endif
     .endif
+    .ifdef BLITTER                          | BLITTER=1 (make MACHINE=stblit): an ST with 1 MB and a blitter fitted (a Mega ST, or an STFM made so): all of MEM1M and the
+    .ifdef STE                              | STE build's blitter (src/steblit.s), with the ST's colours and no pads (AGENTS.md 5l)
+    .error "BLITTER is the ST with a blitter; STE=1 is the STE build"
+    .endif
+    .ifndef MEM1M
+    .equ MEM1M, 1
+    .endif
+    .ifndef NO_BLITTER
+    .equ STE_BLIT, 1
+    .endif
+    .endif
     .ifdef STE                              | STE=1 (make MACHINE=ste): the STE with 1 MB and the blitter; it has all of MEM1M (src/machine.s, AGENTS.md 5l)
     .ifndef MEM1M
     .equ MEM1M, 1
@@ -46,6 +57,8 @@
     .ifndef NO_BLITTER                      | STE_BLIT: the blitter draws (src/steblit.s). NO_BLITTER=1 leaves it out: the STE build drawn by the 68000 as the
     .equ STE_BLIT, 1                        | ST builds are (the tests compare the two; and a way to measure)
     .endif
+    .endif
+    .ifdef STE_BLIT
     .macro STE_GATE target                  | a jump to \target in src/steblit.s, which is out of a branch's reach: the address is worked out from this place
     pea 771f(%pc)
 771: addi.l #\target-771b, (%sp)
@@ -3857,9 +3870,9 @@ copy_two:
     .endif
     .ifdef STE
     .include "ste.s"                        | (the STE's fade: .text.late, behind machine.s)
-    .ifdef STE_BLIT
-    .include "steblit.s"                    | (the STE's blitter: a section of its own behind all the tables, .text.ste)
     .endif
+    .ifdef STE_BLIT
+    .include "steblit.s"                    | (the blitter, the STE's and the ST's with one: a section of its own behind all the tables, .text.ste)
     .endif
     .ifdef STE
     .include "stepad.s"                     | (the STE build: the Jaguar pads; also in .text.late, last)

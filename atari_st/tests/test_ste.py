@@ -28,23 +28,24 @@ ROM = ROOT.parent / "ext" / "Faxanadu_Europe.nes"
 
 
 @contextlib.contextmanager
-def ste_mode():
-    """The STE build for every `make ... viewer` (subprocess.run), the STE for every Hatari run (hatari_shot.run_hatari), the STE's colours in the converter."""
+def ste_mode(machine: str = "ste"):
+    """The STE build for every `make ... viewer` (subprocess.run), the STE for every Hatari run (hatari_shot.run_hatari), the STE's colours in the converter.
+    `machine` "stblit": the same for the ST with a blitter (MACHINE=stblit, Hatari's ST with its blitter on), in the ST's colours."""
     import hatari_shot as hs
 
     real_run, real_hatari = subprocess.run, hs.run_hatari
 
     def run(command, *args, **kwargs):
         if isinstance(command, list) and command[:1] == ["make"] and "viewer" in command:
-            command = [*command, "MACHINE=ste"]                      # (--defsym STE=1, STE_ASSETS=--ste and the rest of the STE build, AGENTS.md 5l)
+            command = [*command, f"MACHINE={machine}"]                    # (--defsym STE=1, STE_ASSETS=--ste and the rest of the STE build, AGENTS.md 5l)
         return real_run(command, *args, **kwargs)
 
     def hatari(*args, **kwargs):
-        kwargs["machine"] = "ste"                                     # (also over run_scenario's own machine, which is st512 by default)
+        kwargs["machine"] = machine                                   # (also over run_scenario's own machine, which is st512 by default)
         return real_hatari(*args, **kwargs)
 
     subprocess.run, hs.run_hatari = run, hatari
-    sc.set_ste(True)
+    sc.set_ste(machine == "ste")
     try:
         yield
     finally:

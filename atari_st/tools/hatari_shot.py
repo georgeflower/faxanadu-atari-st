@@ -34,28 +34,30 @@ SCREEN_WIDTH = 320
 SCREEN_HEIGHT = 200
 VBL_MARGIN = 60
 # The machines of the Makefile's MACHINE (AGENTS.md 5l): Hatari's machine and its memory (None: the caller's `ram`, 512 KB in the tests).
-MACHINES = {"st512": ("st", None), "st1m": ("st", "1024"), "ste": ("ste", "1024")}
-RAM_BYTES = {"st512": 0x80000, "st1m": 0x100000, "ste": 0x100000}
+MACHINES = {"st512": ("st", None), "st1m": ("st", "1024"), "stblit": ("st", "1024"), "ste": ("ste", "1024")}
+RAM_BYTES = {"st512": 0x80000, "st1m": 0x100000, "stblit": 0x100000, "ste": 0x100000}
 
 
 def machine_name(machine: str | None = None) -> str:
     """The machine asked for: `machine`, else FAX_MACHINE, else st512."""
     name = machine or os.environ.get("FAX_MACHINE") or "st512"
     if name not in MACHINES:
-        raise SystemExit(f"machine {name}: st512, st1m or ste")
+        raise SystemExit(f"machine {name}: st512, st1m, stblit or ste")
     return name
 
 
 def machine_args(machine: str | None, ram: str) -> list[str]:
     """Hatari's --machine and --memsize for a machine (st512 keeps `ram`)."""
-    kind, memsize = MACHINES[machine_name(machine)]
-    return ["--machine", kind, "--memsize", memsize or ram]
+    name = machine_name(machine)
+    kind, memsize = MACHINES[name]
+    blitter = ["--blitter", "true" if name == "stblit" else "false"] if kind == "st" else []    # (stblit: an ST with a blitter fitted; Hatari's ST has none by default)
+    return ["--machine", kind, "--memsize", memsize or ram, *blitter]
 
 
 def run_hatari(hatari: str, tos: Path, prg: Path, work: Path, vbls: int, ram: str, debug_script: str, trace: str | None,
                files: dict[str, bytes] | None = None, extra: list[str] | None = None, machine: str | None = None) -> str:
     """`files` are more files for the drive's DATA folder (SAVE.SAV; a name with a / is from the drive's root), `extra` more command line options
-    (`--protect-hd on`); the drive is `work/hd` afterwards, the data folder `work/hd/DATA`. `machine` is st512, st1m or ste (default FAX_MACHINE, else
+    (`--protect-hd on`); the drive is `work/hd` afterwards, the data folder `work/hd/DATA`. `machine` is st512, st1m, stblit or ste (default FAX_MACHINE, else
     st512: `ram` decides the memory only there)."""
     hd = work / "hd"
     if hd.exists():
@@ -163,7 +165,7 @@ def main() -> None:
     parser.add_argument("--rows", type=Path, help="also write the picture as raw colour numbers (one byte a pixel, 320 a line) for a test to compare")
     parser.add_argument("--work", type=Path, default=project / "build" / "shots")
     parser.add_argument("--trace", default="", help="Hatari trace flags, e.g. os_base,cpu_exception")
-    parser.add_argument("--machine", default=None, help="st512 (default, or FAX_MACHINE), st1m or ste (the STE build: its colours have four bits a channel)")
+    parser.add_argument("--machine", default=None, help="st512 (default, or FAX_MACHINE), st1m, stblit or ste (the STE build: its colours have four bits a channel)")
     args = parser.parse_args()
     if not str(args.tos) or not args.tos.is_file():
         raise SystemExit("Pass --tos <tos.img> or set the TOS environment variable")

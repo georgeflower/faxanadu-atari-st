@@ -70,7 +70,7 @@ These sections were moved out of this file, word for word with their headings an
 | 5i. Memory, disk, code reach and cycles | [docs/5i-memory-disk-cycles.md](docs/5i-memory-disk-cycles.md) | the memory map, the disk's layout (AUTO, DATA), code reach, the cycle budget, timing in Hatari, 60 Hz, the catch-up |
 | 5j. The save file | [docs/5j-save-file.md](docs/5j-save-file.md) | `src/save.s`, SAVE.SAV, the Esc menu |
 | 5k. The ROM and the port side by side | [docs/5k-side-by-side.md](docs/5k-side-by-side.md) | `tools/sidebyside.py`, comparing a played route pass by pass |
-| 5l. The machine builds: 1 MB ST and STE | [docs/5l-machine-builds.md](docs/5l-machine-builds.md) | `MACHINE=st1m` and `MACHINE=ste`: `src/machine.s`, the data in memory, the blitter, the STE scroll, `src/heroshift.s` |
+| 5l. The machine builds: 1 MB ST, 1 MB ST with a blitter, STE | [docs/5l-machine-builds.md](docs/5l-machine-builds.md) | `MACHINE=st1m`, `MACHINE=stblit` and `MACHINE=ste`: `src/machine.s`, the data in memory, the blitter, the STE scroll, `src/heroshift.s` |
 | 8. Deliberate differences from the ROM | [docs/8-differences-from-rom.md](docs/8-differences-from-rom.md) | anything the port does on purpose differently from the NES game: controls, the title, pads, hints and HELP, the HUD, the trainer, sound |
 
 Section 5g does not exist (it never did). Sections 6, 7 and 7b follow here.
@@ -123,7 +123,7 @@ tests/test_disk.py      what is on the game's disk (fast, no Hatari): every pack
 tools/profile_scene.py  cycles of each per-frame routine in a scene, from Hatari's profiler (5i); `--poke VBL:kind:value` also takes a symbol of the program (`VBL:symbol:value`)
 tools/lz.py             the packer for the area packages (the 68000 side is `unpack` in src/viewer.s)
 tools/check_reach.py    the 16-bit reach check (`--text-base SYMBOL`: `.data` is linked before `.text`, so the viewer uses `start`; `.text.early` is checked from `early_base`)
-tools/hatari_shot.py    runs a PRG headless (--trace for Hatari trace flags, --lines 240 for the overscan screen, --machine st1m or ste, or FAX_MACHINE: 5l) in Hatari and renders the screen to a PNG; prints a frame hash
+tools/hatari_shot.py    runs a PRG headless (--trace for Hatari trace flags, --lines 240 for the overscan screen, --machine st1m, stblit or ste, or FAX_MACHINE: 5l) in Hatari and renders the screen to a PNG; prints a frame hash
 tools/rom_diff.py       Europe ROM against the US build, counts only
 tools/ram_labels.py     the disassembly's RAM labels as JSON (names and addresses only)
 tools/faxanadu_rom.py   tables by label name from your ROM (labels cached, no ROM data)

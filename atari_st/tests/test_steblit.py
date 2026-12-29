@@ -35,8 +35,9 @@ def _needs_hatari() -> bool:
     return ROM.is_file() and bool(shutil.which("hatari")) and bool(shutil.which(m68k("as"))) and bool(shutil.which("ca65")) and tos.is_file()
 
 
-def ste_run(make_args: list[str], pokes: list, captures: list[int], name: str, blitter: bool = True):
-    """test_flow.Run of an STE build in Hatari's STE; `blitter` False builds it with NO_BLITTER=1 (the 68000 draws)."""
+def ste_run(make_args: list[str], pokes: list, captures: list[int], name: str, blitter: bool = True, machine: str = "ste"):
+    """test_flow.Run of an STE build in Hatari's STE; `blitter` False builds it with NO_BLITTER=1 (the 68000 draws). `machine` "stblit": the build of the
+    ST with a blitter, in Hatari's ST with its blitter."""
     import test_flow as tf
     import test_ste as ts
 
@@ -44,7 +45,7 @@ def ste_run(make_args: list[str], pokes: list, captures: list[int], name: str, b
     if not blitter:
         defs = [a for a in args if a.startswith("VIEWER_DEFS=")]
         args = [a for a in args if not a.startswith("VIEWER_DEFS=")] + [(defs[0] if defs else "VIEWER_DEFS=") + " --defsym NO_BLITTER=1"]
-    with ts.ste_mode():
+    with ts.ste_mode(machine):
         return tf.Run(args, pokes, captures, name)
 
 
@@ -60,13 +61,16 @@ def u32(shot, name: str) -> int:
 
 @unittest.skipUnless(_needs_hatari(), "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS)")
 class BlitterPictureTests(unittest.TestCase):
+    MACHINE = "ste"
+
     def same_pictures(self, make_args: list[str], pokes: list, first: int, last: int, name: str, least: int = 10, drawn: int = 1, step: int = 1, still: bool = False) -> list:
         """Every VBL from first to last of the scene with the blitter and without: the screens on show at the same VBL and the same update are the same,
         pixel for pixel, and at least `least` of them are compared. `still` (a scene the 68000 cannot draw in a frame, the enemies standing still and no
         box, scroll or camera move): the 68000's picture of the same update, at whatever VBL it came. `drawn`: the least number of poses the blitter drew from its cache in the window."""
         captures = list(range(first, last + 1, step))
-        with_blitter = ste_run(make_args, pokes, captures, name, True)
-        without = ste_run(make_args, pokes, captures, name + "_68k", False)
+        name += "" if self.MACHINE == "ste" else "_" + self.MACHINE
+        with_blitter = ste_run(make_args, pokes, captures, name, True, self.MACHINE)
+        without = ste_run(make_args, pokes, captures, name + "_68k", False, self.MACHINE)
         self.assertNotIn("ste_stats", without.sym, "the build without the blitter has none of its code")
         compared = 0
         key = lambda shot: (u32(shot, "frame_count"), u32(shot, "upd_count"), u32(shot, "pic_upd"), shot.at("cur_screen"), shot.at("camera"))
@@ -150,6 +154,12 @@ class BlitterPictureTests(unittest.TestCase):
         """Ripasheiku's room (Trunk 21), the Deluge cast at him; he stands still (the Hour Glass's counter), so the 68000 shows the same updates."""
         pokes = [(300, "w:hourglass", 0x7FFF), (300, "w:hero_invinc", 0x7FFF), (330, "joy", 0x81), (333, "joy", 0)]
         self.same_pictures(self.scene(1, 21, "64,144,0,255,0,0,1", "--defsym MAGIC=0"), pokes, 325, 365, "shots_blit_boss", least=10, drawn=40, still=True)
+
+
+@unittest.skipUnless(_needs_hatari(), "needs the ROM, cc65, hatari, the m68k binutils and a TOS image (TOS)")
+class StBlitterPictureTests(BlitterPictureTests):
+    """The same scenes in the build of the ST with a blitter fitted (make MACHINE=stblit: BLITTER, the ST's colours, no pads), in Hatari's ST with its blitter on."""
+    MACHINE = "stblit"
 
 
 def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50, gear: str = "0,255,0") -> dict:
