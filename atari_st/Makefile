@@ -87,7 +87,7 @@ SOUND_REC := build/refnes/sound
 SPEED_DEFS :=
 DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER)$(MACHINE_TAG).st
 endif
-# The zip of the same build (tools/make_zip.py): the disk's files in the disk's folders, named like the image with .zip.
+# The zip of the same build (tools/make_zip.py): the disk's files with the program at the root beside DATA, named like the image with .zip.
 ZIP := $(DISK:.st=.zip)
 
 # The last disk's setting: a plain `make` after `make NTSC=1` builds the PAL version (build/obj is the same folder), which the Makefile says.
@@ -149,8 +149,9 @@ disk viewerdisk: diskbuild
 	@echo "The disk image: $(DISK)"
 
 # The same game as a .zip, for a machine with a hard disk or a partition instead of a floppy: the archive holds the image's files, read back with
-# tools/make_disk.py, in the image's folders (AUTO\FAXANADU.PRG, README.TXT, DATA\*.DAT). Unzipped into a folder it is the disk's root: run
-# FAXANADU.PRG with DATA beside it (data_dirs) or write the files onto a floppy and boot. Built from the image, so the two hold the same bytes.
+# tools/make_disk.py's read_disk, but with no AUTO folder (a zip is unzipped and run by hand, not booted): FAXANADU.PRG at the root, README.TXT and
+# DATA\*.DAT beside it. Unzipped into a folder of its own, run FAXANADU.PRG there: it takes the DATA beside it (data_dirs). Built from the image, so
+# the two hold the same bytes.
 zip: disk
 	$(PYTHON) $(TOOLS_DIR)/make_zip.py "$(ZIP)" "$(DISK)"
 	@echo "The zip of the disk's files: $(ZIP)"

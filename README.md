@@ -38,7 +38,7 @@ and the ROM in `ext/`. Details and other systems: [atari_st/README.md](atari_st/
     make MACHINE=st1m       # build/Fax### 1mb.st    an ST with 1 MB: no disk access after start-up
     make MACHINE=ste        # build/Fax### STE.st    an STE with 1 MB: blitter, STE colours, Jaguar pads
     make MACHINE=stblit     # build/Fax### 1mb blitter.st   an ST with 1 MB and a blitter: the STE disk's blitter drawing, ST colours
-    make zip                # build/Fax###.zip       the same files as a .zip, for a hard disk
+    make zip                # build/Fax###.zip       the same files as a .zip: the program beside DATA, for a hard disk
     make check              # the tests (make pcheck runs them in parallel)
 
 `###` is the build number (the number of commits). `NTSC=1` combines with
@@ -53,11 +53,12 @@ Write the `.st` image to a floppy, put it on a Gotek, or open it in Hatari, and
 boot from it: the game is in the disk's `AUTO` folder and starts by itself. Keep
 the disk in the drive and not write protected (saving writes `DATA\SAVE.SAV`).
 
-`make zip` writes the same build's files into `build/Fax###.zip`, in the disk's
-folders, so unzipped it is the disk's root. On a machine with a hard disk run
-`FAXANADU.PRG` with `DATA` in the same folder (move it out of `AUTO`), or unzip
-at the root of the drive and run `AUTO\FAXANADU.PRG`. The game writes
-`SAVE.SAV` into the `DATA` beside it.
+`make zip` writes the same build's files into `build/Fax###.zip` with the
+program at its root and no `AUTO` folder at all: a zip is unzipped and run by
+hand, not booted. On a machine with a hard disk, unzip it into a folder of its
+own and run `FAXANADU.PRG` there; `DATA` is beside it and `SAVE.SAV` goes into
+that `DATA`. To put the game on a floppy, use the `.st` image above or make an
+`AUTO` folder around `FAXANADU.PRG` yourself.
 
 The stick or the arrow keys move; Up jumps, climbs, enters doors and talks.
 Fire or Alternate is the sword, Down+fire uses an item, Space casts a spell,

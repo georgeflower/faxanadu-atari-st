@@ -11,11 +11,11 @@ itself (or run AUTO\FAXANADU.PRG).
 Its data is in the DATA folder.
 
 FROM A ZIP ON A HARD DISK:
-unzip it. Run FAXANADU.PRG
-with DATA in the same folder:
-put it beside DATA, or unzip
-at the root of the drive and
-run AUTO\FAXANADU.PRG.
+unzip into a folder. It holds
+FAXANADU.PRG, README.TXT and
+DATA. Run FAXANADU.PRG there.
+For a floppy put the program
+in an AUTO folder: it boots.
 
 TITLE: Left/Right (stick or arrow
 keys) or Tab pick, fire/Return

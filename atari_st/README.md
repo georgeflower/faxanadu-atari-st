@@ -43,11 +43,11 @@ Python is `python3`, or `python` where only that exists; `make PYTHON=...` picks
     cd atari_st
     make            # build/Fax###.st, the game's 720 KB disk image for a Gotek (the same as make disk)
     make MACHINE=st1m  # build/Fax### 1mb.st, the same for an ST with 1 MB; MACHINE=ste for an STE (below)
-    make zip        # build/Fax###.zip, the disk's files in the disk's folders, for a hard disk
+    make zip        # build/Fax###.zip, the game for a hard disk: FAXANADU.PRG beside DATA, no AUTO folder
     make all        # build/FAXANADU.PRG, the start-up check
     make check      # unit tests
 
-`make zip` builds the disk first and writes its files into the .zip in the disk's folders, so unzipped it is the disk's root: run `FAXANADU.PRG` with `DATA` in the same folder (move it out of `AUTO`), or unzip at the root of a drive and run `AUTO\FAXANADU.PRG` — the game needs the `DATA` of its own folder or the `\DATA` of the drive, and writes `SAVE.SAV` there. The .zip's name follows the disk's (`Fax### NTSC.zip`, `Fax### 1mb.zip`, ...).
+`make zip` builds the disk first and writes its files into the .zip with the program at its root: `FAXANADU.PRG`, `README.TXT` and `DATA`, and no `AUTO` folder at all (a zip is unzipped and run by hand, not booted). Unzip it into a folder of its own and run `FAXANADU.PRG` there — the game needs the `DATA` of its own folder or the `\DATA` of the drive, and writes `SAVE.SAV` into the `DATA` beside it. To get the game onto a floppy, use the image `make disk` wrote, or put `FAXANADU.PRG` into an `AUTO` folder yourself. The .zip's name follows the disk's (`Fax### NTSC.zip`, `Fax### 1mb.zip`, ...).
 
 The game will read the Europe ROM from `ext/Faxanadu_Europe.nes` (not in the repository). On a 60 Hz display (an NTSC ST, or a PAL ST set to 60 Hz) the game's disk holds every sixth frame back, so the game and the music keep the PAL speed (`make HOLD=` leaves that out).
 

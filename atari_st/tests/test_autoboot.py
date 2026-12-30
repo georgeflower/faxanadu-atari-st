@@ -1,11 +1,11 @@
 """The game's disk boots: Hatari starts from the floppy image `make disk` writes (no hard drive, nothing started by hand), TOS runs
 A:\\AUTO\\FAXANADU.PRG, and the program finds its data files in the disk's DATA folder (the start-up makes it the current folder: `data_dirs` in
 src/viewer.s tries DATA, then \\DATA, then \\): the first package and TOWN.DAT are loaded and the program's own VBL counts. The disk holds the program in
-AUTO, README.TXT in the root and every other file in DATA. `make zip` writes those files into a .zip besides the image: unzipped they are the disk's root
-again, and a floppy written from the unzipped folder boots the same way. Two more floppies start the program through a small launcher in AUTO that does
-what the desktop does (Dsetpath to the program's folder, Pexec; Hatari's own hard drive does not follow Dsetpath for Pexec, so it is a floppy): the
-program in a folder of its own with the data in \\DATA (double clicked in A:\\AUTO), and a game folder with DATA inside it and nothing in the root (as on
-a hard disk)."""
+AUTO, README.TXT in the root and every other file in DATA. `make zip` writes those files into a .zip besides the image with the program at its root and
+no AUTO folder (a zip is unzipped and run by hand, not booted): the unzipped folder still holds every byte of the game, and a floppy with its program put
+back into AUTO boots the same way. Two more floppies start the program through a small launcher in AUTO that does what the desktop does (Dsetpath to the
+program's folder, Pexec; Hatari's own hard drive does not follow Dsetpath for Pexec, so it is a floppy): the program in a folder of its own with the data
+in \\DATA (double clicked in A:\\AUTO), and the zip's own layout, the program and DATA side by side in one game folder, as on a hard disk."""
 from __future__ import annotations
 
 import os
@@ -70,6 +70,7 @@ class AutoBootTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
         import make_disk
+        import make_zip
 
         cls.work = ROOT / "build" / "shots_autoboot"
         if cls.work.exists():
@@ -79,6 +80,7 @@ class AutoBootTests(unittest.TestCase):
         cls.zip = cls.work / "BOOT.zip"           # `make zip` builds the disk and writes the .zip of its files
         subprocess.run(["make", "-C", str(ROOT), "zip", f"DISK={cls.image}", f"ZIP={cls.zip}"], check=True, capture_output=True)
         cls.files = make_disk.read_disk(cls.image.read_bytes())
+        cls.in_zip = {make_zip.zip_name(n): b for n, b in cls.files.items()}      # the zip's names: the disk's, AUTO left out
         nm = subprocess.run([m68k("nm"), str(OBJ / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         cls.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
         cls.program = (OBJ / "viewer.bin").read_bytes()
@@ -140,21 +142,23 @@ class AutoBootTests(unittest.TestCase):
     def test_the_disk_boots_into_the_game_from_its_auto_folder(self) -> None:
         self.boots(self.image, "boot")
 
-    def test_the_zip_of_the_disk_holds_its_files_and_boots_when_unzipped(self) -> None:
-        """`make zip` writes the image's files into a .zip in the image's folders. Unzipped they are the disk's root: a floppy written from the
-        unzipped folder boots into the game, which is what a player does with the .zip on a machine with a hard disk (README.TXT, FAXANADU.PRG
-        and DATA in one folder of their own, the game started from there: the third test below)."""
+    def test_the_zip_of_the_disk_holds_its_files_with_the_program_at_the_root_and_boots_from_a_floppy(self) -> None:
+        """`make zip` writes the image's files into a .zip with the program at the root beside DATA and no AUTO folder: that is the layout a hard disk
+        wants, and the game folder test below runs it. For a floppy the program has to go back into AUTO, which is the one thing the player moves by
+        hand; a floppy written from the unzipped files with that done boots into the game, so the zip lost nothing but the folder."""
         import make_disk
 
         with zipfile.ZipFile(self.zip) as zf:
-            self.assertEqual(sorted(zf.namelist()), sorted(self.files), "the same files as the disk")
-            self.assertEqual({n: zf.read(n) for n in zf.namelist()}, self.files, "the same bytes")
+            self.assertEqual(sorted(zf.namelist()), sorted(self.in_zip), "the disk's files, AUTO left out")
+            self.assertEqual({n: zf.read(n) for n in zf.namelist()}, self.in_zip, "the same bytes")
+            self.assertFalse([n for n in zf.namelist() if n.startswith("AUTO/")], "no AUTO folder in the zip")
+            self.assertIn("FAXANADU.PRG", zf.namelist(), "the program at the root, beside DATA")
             unzipped = self.work / "unzipped"
             zf.extractall(unzipped)
         tree = {str(p.relative_to(unzipped)).replace(os.sep, "/"): p.read_bytes() for p in sorted(unzipped.rglob("*")) if p.is_file()}
-        self.assertEqual(tree, self.files, "unzipped, the names and the folders are the disk's")
+        self.assertEqual(tree, self.in_zip, "unzipped, the names and the folders are the zip's")
         floppy = self.work / "UNZIP.st"
-        floppy.write_bytes(make_disk.build_disk(list(tree.items())))
+        floppy.write_bytes(make_disk.build_disk([("AUTO/" + n if n == "FAXANADU.PRG" else n, b) for n, b in tree.items()]))
         self.boots(floppy, "unzipped_boot")
 
     def test_the_program_started_in_a_folder_of_its_own_finds_its_data_in_the_disks_data_folder(self) -> None:
@@ -167,9 +171,10 @@ class AutoBootTests(unittest.TestCase):
         self.assertNotEqual(self.long(ram, base, "town_ptr"), 0, "TOWN.DAT was found in \\DATA and loaded")
 
     def test_the_program_in_a_game_folder_finds_the_data_folder_beside_it(self) -> None:
-        """A game folder as on a hard disk: \\GAME\\FAXANADU.PRG and \\GAME\\DATA, no DATA in the root: the start-up takes DATA in the current folder."""
-        files = {("GAME/" + n if n.startswith("DATA/") else n): b for n, b in self.files.items()}
-        files["GAME/FAXANADU.PRG"] = files.pop("AUTO/FAXANADU.PRG")
+        """The zip's layout on a hard disk: \\GAME\\FAXANADU.PRG and \\GAME\\DATA side by side, nothing else in the root: the start-up takes DATA in the
+        current folder."""
+        files = {"GAME/" + n: b for n, b in self.in_zip.items()}
+        self.assertIn("GAME/FAXANADU.PRG", files)
         self.assertFalse(any(n.startswith("DATA/") for n in files))
         ram, base = self.launched("folder", files)
         self.assertGreater(base, 0, "the program is running")
