@@ -1,9 +1,11 @@
 """The game's disk boots: Hatari starts from the floppy image `make disk` writes (no hard drive, nothing started by hand), TOS runs
 A:\\AUTO\\FAXANADU.PRG, and the program finds its data files in the disk's DATA folder (the start-up makes it the current folder: `data_dirs` in
 src/viewer.s tries DATA, then \\DATA, then \\): the first package and TOWN.DAT are loaded and the program's own VBL counts. The disk holds the program in
-AUTO, README.TXT in the root and every other file in DATA. Two more floppies start the program through a small launcher in AUTO that does what the desktop
-does (Dsetpath to the program's folder, Pexec; Hatari's own hard drive does not follow Dsetpath for Pexec, so it is a floppy): the program in a folder of its
-own with the data in \\DATA (double clicked in A:\\AUTO), and a game folder with DATA inside it and nothing in the root (as on a hard disk)."""
+AUTO, README.TXT in the root and every other file in DATA. `make zip` writes those files into a .zip besides the image: unzipped they are the disk's root
+again, and a floppy written from the unzipped folder boots the same way. Two more floppies start the program through a small launcher in AUTO that does
+what the desktop does (Dsetpath to the program's folder, Pexec; Hatari's own hard drive does not follow Dsetpath for Pexec, so it is a floppy): the
+program in a folder of its own with the data in \\DATA (double clicked in A:\\AUTO), and a game folder with DATA inside it and nothing in the root (as on
+a hard disk)."""
 from __future__ import annotations
 
 import os
@@ -11,6 +13,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -73,7 +76,8 @@ class AutoBootTests(unittest.TestCase):
             shutil.rmtree(cls.work)
         cls.work.mkdir(parents=True)
         cls.image = cls.work / "BOOT.st"
-        subprocess.run(["make", "-C", str(ROOT), "disk", f"DISK={cls.image}"], check=True, capture_output=True)
+        cls.zip = cls.work / "BOOT.zip"           # `make zip` builds the disk and writes the .zip of its files
+        subprocess.run(["make", "-C", str(ROOT), "zip", f"DISK={cls.image}", f"ZIP={cls.zip}"], check=True, capture_output=True)
         cls.files = make_disk.read_disk(cls.image.read_bytes())
         nm = subprocess.run([m68k("nm"), str(OBJ / "viewer.elf")], check=True, capture_output=True, text=True).stdout.split("\n")
         cls.sym = {line.split()[2]: int(line.split()[0], 16) for line in nm if len(line.split()) == 3}
@@ -116,20 +120,42 @@ class AutoBootTests(unittest.TestCase):
             self.assertIn(name, data)
         self.assertEqual(sorted(p.name for p in OBJ.glob("*.DAT")), data, "the build's data files, all of them")
 
-    def test_the_disk_boots_into_the_game_from_its_auto_folder(self) -> None:
-        work = self.work / "boot"
+    def boots(self, image: Path, name: str) -> None:
+        """Hatari starts from `image` with nothing else in it: the program is in memory (TOS ran A:\\AUTO\\FAXANADU.PRG), TOWN.DAT was found in the
+        disk's DATA folder and the program's own VBL counts."""
+        work = self.work / name
         work.mkdir()
-        script = work / "dbg.ini"
         caps = (2400, 2500)
         for n, vbl in enumerate(caps):
             (work / f"c{n}.ini").write_text(f"savebin {work / f'ram{n}.bin'} 0 $80000\ncont\n", encoding="utf-8")
+        script = work / "dbg.ini"
         script.write_text("".join(f"b VBL = {vbl} :once :file {work / f'c{n}.ini'}\n" for n, vbl in enumerate(caps)), encoding="utf-8")
-        hatari(self.image, script, caps[-1] + 50)
+        hatari(image, script, caps[-1] + 50)
         rams = [(work / f"ram{n}.bin").read_bytes() for n in range(len(caps))]
         base = self.base(rams[0])
         self.assertGreater(base, 0, "the program is in memory: TOS ran it from AUTO")
         self.assertNotEqual(self.long(rams[1], base, "town_ptr"), 0, "TOWN.DAT was found in DATA and loaded")
         self.assertGreater(self.long(rams[1], base, "frame_count"), self.long(rams[0], base, "frame_count"), "the program runs (its VBL counts)")
+
+    def test_the_disk_boots_into_the_game_from_its_auto_folder(self) -> None:
+        self.boots(self.image, "boot")
+
+    def test_the_zip_of_the_disk_holds_its_files_and_boots_when_unzipped(self) -> None:
+        """`make zip` writes the image's files into a .zip in the image's folders. Unzipped they are the disk's root: a floppy written from the
+        unzipped folder boots into the game, which is what a player does with the .zip on a machine with a hard disk (README.TXT, FAXANADU.PRG
+        and DATA in one folder of their own, the game started from there: the third test below)."""
+        import make_disk
+
+        with zipfile.ZipFile(self.zip) as zf:
+            self.assertEqual(sorted(zf.namelist()), sorted(self.files), "the same files as the disk")
+            self.assertEqual({n: zf.read(n) for n in zf.namelist()}, self.files, "the same bytes")
+            unzipped = self.work / "unzipped"
+            zf.extractall(unzipped)
+        tree = {str(p.relative_to(unzipped)).replace(os.sep, "/"): p.read_bytes() for p in sorted(unzipped.rglob("*")) if p.is_file()}
+        self.assertEqual(tree, self.files, "unzipped, the names and the folders are the disk's")
+        floppy = self.work / "UNZIP.st"
+        floppy.write_bytes(make_disk.build_disk(list(tree.items())))
+        self.boots(floppy, "unzipped_boot")
 
     def test_the_program_started_in_a_folder_of_its_own_finds_its_data_in_the_disks_data_folder(self) -> None:
         """Double clicked on the desktop the program starts with its own folder (A:\\AUTO) as the current one (the author saw "The package file ... is

@@ -105,7 +105,7 @@ Two more disks besides the 512 KB one, for players who have the machines (the au
 - **Tests**: golden pictures (frame hashes) per screen and state, golden runs per behaviour, unit tests for decoders; `make check` runs all of it in a few minutes. Needs `TOS` (an EmuTOS image) and the ROM.
 - **Harness gaps** DONE: enemies (`enemyprobe.mjs`, `combatprobe.mjs`), shops and scripts (`iscriptprobe.mjs`), the title (`splashgolden.mjs`).
 - **Europe versus US**: whenever a table from banks 5, 12 or 13 is used, read it from the ROM itself, not from the labels (the USA ROM PRG1 has the Europe ROM's banks 12, 13 and 15 and PRG0's bank 5; `AGENTS.md` 3).
-- **Disk images**: only built and run images are delivered; named `Fax###.st` (`AGENTS.md` rule 7).
+- **Disk images**: only built and run images are delivered; named `Fax###.st` (`AGENTS.md` rule 7). `make zip` writes the same build's files as `Fax###.zip` in the disk's folders, for a machine with a hard disk (5i).
 
 ## Known risks
 

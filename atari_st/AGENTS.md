@@ -20,7 +20,7 @@ Status: set-up, the ROM harness, the map data decoder and a viewer that draws on
 4. **The 16-bit branch limit wraps silently** in GNU as and ld. `tools/check_reach.py` runs on every link; do not disable it.
 5. **Budget first.** An STFM has no blitter and no hardware scroll; a frame is about 160,000 cycles at 50 Hz. Estimate the cycles of anything per-frame before writing it and measure afterwards.
 6. **No version numbers** anywhere (no VERSION, no CHANGELOG, no version line in docs). The author tags releases himself.
-7. **Commit straight to `main` and push; no pull requests** (the author's decision, Nov 2026; stacked pull requests had merged into their base branches and never reached `main`). Run `make check` first (`make pcheck` runs the same tests in parallel, `JOBS=n`, about half the time on two cores). Disk images are named `Fax###.st`, ### = the build number = the number of commits (`git rev-list --count HEAD`, three digits), `Fax### NTSC.st` for the NTSC build (`make NTSC=1`, section 3), and `Fax### 1mb.st` and `Fax### STE.st` (with NTSC=1 `Fax### 1mb NTSC.st`, `Fax### STE NTSC.st`) for the 1 MB ST and the STE (`make MACHINE=st1m`, `MACHINE=ste`, 5l): `make disk`, and plain `make`, builds the game's disk and leaves only the image in `build/` (`make viewerdisk` is the same target under its old name; what is on it and what it costs: 5i). Commits end with the `Co-Authored-By` line and no session link.
+7. **Commit straight to `main` and push; no pull requests** (the author's decision, Nov 2026; stacked pull requests had merged into their base branches and never reached `main`). Run `make check` first (`make pcheck` runs the same tests in parallel, `JOBS=n`, about half the time on two cores). Disk images are named `Fax###.st`, ### = the build number = the number of commits (`git rev-list --count HEAD`, three digits), `Fax### NTSC.st` for the NTSC build (`make NTSC=1`, section 3), and `Fax### 1mb.st` and `Fax### STE.st` (with NTSC=1 `Fax### 1mb NTSC.st`, `Fax### STE NTSC.st`) for the 1 MB ST and the STE (`make MACHINE=st1m`, `MACHINE=ste`, 5l): `make disk`, and plain `make`, builds the game's disk and leaves only the image in `build/` (`make viewerdisk` is the same target under its old name; what is on it and what it costs: 5i). `make zip` writes the same build's files as `Fax###.zip`, `Fax### NTSC.zip`, ...: the disk's files in the disk's folders, for a machine with a hard disk (5i). Commits end with the `Co-Authored-By` line and no session link.
 8. Docs are short and plain, in the author's voice, and never name him: write "the author". One line on the AI help, no details of what was tested by hand.
 
 ## 3. Which ROM
@@ -81,7 +81,7 @@ Section 5g does not exist (it never did). Sections 6, 7 and 7b follow here.
 ../nes/src/*.asm        the US disassembly (spec); ../nes/html the same as web pages
 ../ext/                 your ROM (gitignored)
 docs/                   the detailed sections of this briefing, one file a section (5 to 5l, 8; index above)
-Makefile, link.ld       build: as -> ld -> objcopy -> PRG; `make` = `make disk` (the game's disk, built in build/obj), `make viewerdisk` (the same, old name), `make all` (the start-up check), `make check`
+Makefile, link.ld       build: as -> ld -> objcopy -> PRG; `make` = `make disk` (the game's disk, built in build/obj), `make viewerdisk` (the same, old name), `make zip` (the disk's files as a .zip, 5i), `make all` (the start-up check), `make check`
 src/main.s              the start-up check (will become the game)
 src/steblit.s           the STE build's blitter: the copies, the sprite cache, sprites behind the background, the scroll between screens (5l; its own section, .text.ste)
 tests/test_steblit.py   the STE's blitter: pictures against the 68000's, the scroll frame by frame, the cycle budget
@@ -93,6 +93,7 @@ src/blit.s              `en_tiles` and `en_blit`, the sprite blitter of the enem
 src/overscan_test.s     the overscan test: a 240-line screen with the bottom border open (`make overscan`)
 tools/make_prg.py       the .PRG header (a flat image, no relocation: PC-relative code only; with `--elf` and `--bss-from SYMBOL` the zero tail of the image (the song buffer and the stack) is left out of the file)
 tools/make_disk.py      a 720 KB .st image for the Gotek (`NAME=PATH` stores a file under another name, `FOLDER/NAME` in a folder, folders in folders too, `.TXT` files get CRLF, it lists every file with its size; `--game` is the game's layout, `game_files`)
+tools/make_zip.py       the files of a disk image as a .zip in the image's folders (`make zip`: AUTO, README.TXT, DATA; unzipped it is the disk's root again)
 tests/test_camera.py    the camera (0 or 8): a jump onto a higher ledge keeps it, a flight and a walk move it, a door picks it
 tests/test_ladderscroll.py up and down between screens (the ROM cuts to black, the port scrolls with the hero carried) and the top of a ladder: ROM, model and 68000
 tests/test_hud.py       the HUD in the side margins: every tile has a place inside a margin, the bars upright, the table of the program, the 200-line window
@@ -104,6 +105,7 @@ tests/test_cycles.py    the cycle budget: a scroll with enemies, a door and Mist
 tests/test_ntsc.py      the NTSC build (make NTSC=1) and the hold: which ROM is which, the wrong ROM refused, the NTSC pitches, the US sound bank, texts and scripts, test_splash.py with the US ROM; in Hatari 60 Hz set and put back, a step and a tick a VBL, the first screen from the US ROM, the PAL disk's hold (100 of 120 VBLs at 60 Hz)
 src/trainer.s           the trainer (T)
 tests/test_autoboot.py  the game's disk: its layout, Hatari boots it (TOS runs AUTO\FAXANADU.PRG, it loads its data from DATA), started from a folder of its own and from a game folder
+tests/test_zip.py       the zip of the disk: the image's names, bytes and folders, 8.3 names and DOS line ends, the Makefile's `zip` target (5i)
 disk/README.TXT         the text on the disk: controls and what to expect
 tests/test_save.py      the save file: the text round-trips through the model; a Guru saves, a write protected drive, CONTINUE loads, refuses a damaged file
 tests/test_music.py     which song plays when: the ROM's door rule against the port's for every door, and doors and the Start press in jsnes
@@ -167,7 +169,7 @@ ROM harness: `cd tools/refnes && npm install`, `python3 tools/ram_labels.py`, th
 
 Toolchain: the GNU m68k binutils, `m68k-linux-gnu-*` (Debian, Ubuntu, WSL) or `m68k-elf-*` (Arch, hand-built): the Makefile takes the first one installed (`TOOLCHAIN_PREFIX=...` picks another) and exports it, and the Python tools and tests use `tools/toolchain.py` (`m68k("as")`; never write a tool's full name), so both work, as in the Zelda port (`as -m68000`); `cc65`, Hatari (2.4 and up), `pip install machine68k`, Python 3. A TOS image is needed for Hatari: EmuTOS 512k works (`--tos etos512us.img`, or the `TOS` environment variable). The German image (`etos512de.img`, `TOS_PAL` for the overscan test) starts at 50 Hz like a PAL machine; the US one starts at 60 Hz. **Never commit a TOS image.**
 
-Run: `make` (the disk), `make NTSC=1` (the USA ROM's disk at 60 Hz, section 3), `make check`, `python3 tools/hatari_shot.py --tos etos512us.img` (captures at VBL 600; TOS takes about 300 to boot). Hatari is run with `--memsize 0` = 512 KB, like the author's 520 STFM (the 1 MB and STE builds: 5l). `make MACHINE=st1m` and `make MACHINE=ste` build their disks (5l).
+Run: `make` (the disk), `make NTSC=1` (the USA ROM's disk at 60 Hz, section 3), `make zip` (the disk's files as `Fax###.zip`, 5i), `make check`, `python3 tools/hatari_shot.py --tos etos512us.img` (captures at VBL 600; TOS takes about 300 to boot). Hatari is run with `--memsize 0` = 512 KB, like the author's 520 STFM (the 1 MB and STE builds: 5l). `make MACHINE=st1m` and `make MACHINE=ste` build their disks (5l).
 
 ## 7. 68000 and GNU as pitfalls (from the Zelda port)
 

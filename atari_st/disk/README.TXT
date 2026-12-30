@@ -10,6 +10,13 @@ is in the AUTO folder and starts by
 itself (or run AUTO\FAXANADU.PRG).
 Its data is in the DATA folder.
 
+FROM A ZIP ON A HARD DISK:
+unzip it. Run FAXANADU.PRG
+with DATA in the same folder:
+put it beside DATA, or unzip
+at the root of the drive and
+run AUTO\FAXANADU.PRG.
+
 TITLE: Left/Right (stick or arrow
 keys) or Tab pick, fire/Return
 confirm. START begins the game.

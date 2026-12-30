@@ -87,6 +87,9 @@ SOUND_REC := build/refnes/sound
 SPEED_DEFS :=
 DISK := $(BUILD_DIR)/Fax$(BUILD_NUMBER)$(MACHINE_TAG).st
 endif
+# The zip of the same build (tools/make_zip.py): the disk's files in the disk's folders, named like the image with .zip.
+ZIP := $(DISK:.st=.zip)
+
 # The last disk's setting: a plain `make` after `make NTSC=1` builds the PAL version (build/obj is the same folder), which the Makefile says.
 SPEED_STAMP := build/speed.stamp
 MACHINE_STAMP := build/machine.stamp
@@ -109,7 +112,7 @@ SOURCES := $(wildcard $(SRC_DIR)/*.s)
 
 # `make` with no target builds the game's disk (below); `make all` builds the start-up check, build/FAXANADU.PRG.
 .DEFAULT_GOAL := disk
-.PHONY: all disk viewerdisk diskbuild startdisk check pcheck clean
+.PHONY: all disk viewerdisk diskbuild startdisk zip check pcheck clean
 
 all: $(PRG)
 
@@ -144,6 +147,13 @@ diskbuild:
 disk viewerdisk: diskbuild
 	$(PYTHON) $(TOOLS_DIR)/make_disk.py --game "$(DISK)" $(DISK_OBJ)/VIEWER.PRG disk/README.TXT $(wildcard $(DISK_OBJ)/*.DAT)
 	@echo "The disk image: $(DISK)"
+
+# The same game as a .zip, for a machine with a hard disk or a partition instead of a floppy: the archive holds the image's files, read back with
+# tools/make_disk.py, in the image's folders (AUTO\FAXANADU.PRG, README.TXT, DATA\*.DAT). Unzipped into a folder it is the disk's root: run
+# FAXANADU.PRG with DATA beside it (data_dirs) or write the files onto a floppy and boot. Built from the image, so the two hold the same bytes.
+zip: disk
+	$(PYTHON) $(TOOLS_DIR)/make_zip.py "$(ZIP)" "$(DISK)"
+	@echo "The zip of the disk's files: $(ZIP)"
 
 # the start-up check (src/main.s, 16 colour bars) on a disk
 startdisk: all
