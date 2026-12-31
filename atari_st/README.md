@@ -14,15 +14,16 @@ Done:
 - The title screen, intro, ending, death and the fades.
 - All the music and sound effects on the YM2149, with a click-free write order.
 - The status bar in the side margins, a pause, an Esc menu, a trainer mode (T) and joystick or keyboard controls.
-- A disk image that boots by itself: `AUTO\FAXANADU.PRG`, `README.TXT` and a `DATA` folder.
-- About 460 automated tests, run in Hatari and against the NES game in an emulator, including side-by-side runs where bots play both versions.
+- A disk image that boots by itself: `AUTO\FAXANADU.PRG`, `README.TXT` and a `DATA` folder, and the same files as a .zip for a hard disk (`make zip`).
+- Disks for a 520 STFM (PAL, or NTSC at 60 Hz), an ST with 1 MB, an ST with 1 MB and a blitter, and an STE with 1 MB (its colours, blitter, smooth scroll and Jaguar pads).
+- About 600 automated tests, run in Hatari and against the NES game in an emulator, including side-by-side runs where bots play both versions.
 
 Still being worked on:
 
 - Speed: the busiest boss rooms (King Grieve, Shadow Eura) keep the NES's speed now, but the picture there can drop to about 30 frames a second.
-- Small differences from the NES that turn up in play, and checks on a real 520 STFM.
+- Small differences from the NES that turn up in play, and checks on real machines (the 1 MB, blitter and STE disks have been run in emulators and by one tester).
 
-The plan is in `PLAN.md`, and `AGENTS.md` has everything else.
+What changed on each disk is in `CHANGELOG.md`. The plan is in `PLAN.md`, and `AGENTS.md` has everything else.
 
 ## Playing
 

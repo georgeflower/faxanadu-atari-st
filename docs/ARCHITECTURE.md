@@ -266,6 +266,7 @@ into memory once at start-up.
     ├── README.md             status, playing, building, the machine builds
     ├── AGENTS.md             the briefing: rules, ROMs, tools, pitfalls; index of docs/
     ├── PLAN.md               the plan, step by step, and what is done
+    ├── CHANGELOG.md          what changed on each disk, newest first
     ├── Makefile              builds the disks, the test programs, runs the tests
     ├── link.ld               linker script: section order of the program
     ├── src/                  the 68000 source (GNU as)

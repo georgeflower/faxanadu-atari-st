@@ -13,6 +13,10 @@ Status
 The whole game can be played from the title screen to the ending. What is left
 is tweaking, testing and making the busiest rooms faster.
 
+There are disks for a 520 STFM (PAL or NTSC), an ST with 1 MB, an ST with 1 MB
+and a blitter, and an STE. What changed on each disk is in
+[atari_st/CHANGELOG.md](atari_st/CHANGELOG.md).
+
 Layout
 ------
 
