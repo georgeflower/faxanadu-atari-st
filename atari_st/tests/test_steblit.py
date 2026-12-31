@@ -165,7 +165,7 @@ class StBlitterPictureTests(BlitterPictureTests):
 def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50, gear: str = "0,255,0") -> dict:
     """A scroll between screens in an STE build with SCROLL_PX=px, every VBL captured. To the side (`right`, `left`: Eolis screen 1, as test_viewer's
     scroll_test): each picture is the two screens side by side at the offset the program reports (`pending_offset`) with the hero at the ROM's place (where
-    he ran off + 20 - offset to the right, offset - 20 to the left) in the ROM's walk frame (it changes every 4 pixels); `up`, `down` (Trunk 3 and 4, as
+    he ran off + 20 - offset to the right, offset - 20 to the left) in walk frame 1, as the ST builds show him (the ROM changes it every 4 pixels); `up`, `down` (Trunk 3 and 4, as
     vscroll_test): the two playfields one above the other from the line reported (`pending_vtop`), the hero carried by the old picture
     (`st_convert.vscroll_hero_y`). Returns what was seen: the offsets (or lines) in order, the pixels that differ, the late frames, the pixels of a screen
     on show that changed while it was shown, the end state."""
@@ -198,7 +198,7 @@ def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50, gear: s
         tv.TOS = usual
     shots = run.shots
     first = shots[0].at("cur_screen")
-    seen, bad, drawn_into = [], [], []
+    seen, bad, drawn_into, poses = [], [], [], set()
     state = dict(hp=16, mp=0, experience=0, gold=0, seconds=0)
     if side:
         left, right_screen = fm.neighbours(rom, fm.area(rom, 0), 1)[:2]
@@ -219,7 +219,8 @@ def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50, gear: s
                 continue
             seen.append(offset)
             x = (shot.at("scroll_x0") + 20 - offset) if right else offset - 20
-            hero = sc.Hero(x, 144, *(int(v) for v in gear.split(",")), 1 - (offset >> 2 & 1), right)
+            hero = sc.Hero(x, 144, *(int(v) for v in gear.split(",")), 1, right)     # walk frame 1 in every step, as the ST builds (scroll_hero)
+            poses.add(shot.at("hero_frame"))
             expected = sc.expected_scroll_screen(rom, 0, 1, target, offset, right, 0, hero=hero)
             whole = 16 <= x <= 224                                       # (the port cuts him at the window's edges pixel by pixel; the model wraps an x past 255 round to the left
             his = set() if whole else {line + sc.SPRITE_DY for (_, line) in sc.hero_layer(rom, hero._replace(x=128) if hasattr(hero, '_replace') else dataclasses.replace(hero, x=128), pal, plan)}      # edge, as the ROM's bytes do: there his lines, which his x does not change, are left out)
@@ -240,7 +241,7 @@ def scroll_check(way: str, px: int, verbose: bool = False, hz: int = 50, gear: s
             print(captures[i], seen[-1], len(wrong), u32(shot, "late_frames"))
     sc.set_ste(False)
     end = shots[-1]
-    return dict(seen=seen, bad=bad, late=u32(end, "late_frames") - u32(shots[0], "late_frames"), drawn_into=drawn_into,
+    return dict(seen=seen, bad=bad, poses=poses, late=u32(end, "late_frames") - u32(shots[0], "late_frames"), drawn_into=drawn_into,
                 end=(end.at("cur_screen") != first, end.at("pending_offset"), end.at("pending_vtop"), end.at("hero_x"), end.at("hero_y"), end.at("camera")))
 
 
@@ -258,6 +259,7 @@ class ScrollTests(unittest.TestCase):
         self.assertEqual(result["late"], 0)
         self.assertEqual(result["drawn_into"], [])
         self.assertEqual(result["end"], (True, 0, -1, 1 if way == "right" else 240, 144, 0))
+        self.assertEqual(result["poses"], {1}, "one pose through the scroll, walk frame 1, as on the plain ST (the tester's report on Fax146: his walk looped in every frame)")
 
     def updown(self, way: str, px: int, hz: int = 50) -> None:
         result = scroll_check(way, px, hz=hz)

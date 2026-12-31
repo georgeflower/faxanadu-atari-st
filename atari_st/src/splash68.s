@@ -113,7 +113,14 @@ splash_start:
     bra.s 9f
 4:  bsr.w box_leave                         | given up: back to the title
     bra.w 1b
-8:  bsr.w start_menu
+8:
+    .ifdef DARK_START
+    movea.l pkg_ptr+PKG_PALETTE(%pc), %a0   | no title: the start-up left the first screen black and its song silent (viewer.s, DARK_START)
+    bsr.w sp_set_palette
+    move.w cur_music(%pc), %d0
+    bsr.w sound_play_music
+    .endif
+    bsr.w start_menu
 9:  movem.l (%sp)+, %d0-%d7/%a0-%a6
     rts
 

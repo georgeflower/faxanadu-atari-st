@@ -7,6 +7,7 @@ tests/test_flow.py does. Needs the ROM, Hatari, the m68k binutils and a TOS imag
 """
 from __future__ import annotations
 
+import os
 import shutil
 import sys
 import re
@@ -167,6 +168,42 @@ class EscMenuTests(unittest.TestCase):
         orig = title.at("orig_screen", 0, 4, False)  # read while the program still owns its memory
         self.assertNotEqual(title.video, orig)
         self.assertEqual(gone.video, orig)
+
+
+    def cursor_run(self, tos: Path, pokes: list, name: str) -> tuple:
+        """Esc on the title with `tos`: the Line-A cursor count found, the count in the game and after the exit, and the top left 8x8 of the desktop over
+        two blinks of TOS's cursor (it blinks every 30 VBLs)."""
+        args = ["ALL=1", "AREA=0", "SCREEN=1", "VIEWER_DEFS=--defsym NEWGAME=1 --defsym MENU=1 --defsym NPCS=1 --defsym TITLE=3 --defsym HERO_X=1"]
+        old, tv.TOS = tv.TOS, tos
+        try:
+            run = tf.Run(args, pokes + [(480, IN_QUIT, 255)], [470, 600, 615, 630, 645, 660, 675], name)
+        finally:
+            tv.TOS = old
+        shots = run.shots
+        linea = shots[0].at("cursor_linea", 0, 4, False)
+        count = [int.from_bytes(s.ram[linea - 0x15A:linea - 0x158], "big") for s in shots]
+        corners = [tuple(tuple(row[:8]) for row in s.rows[:8]) for s in shots[1:]]
+        orig = shots[0].at("orig_screen", 0, 4, False)  # (read while the program still owns its memory)
+        self.assertEqual([s.video for s in shots[1:]], [orig] * 6, "the desktop is on show")
+        return shots[0].at("cursor_hid", 0, 2, False), count, corners
+
+    def test_the_text_cursor_is_left_as_tos_had_it(self) -> None:
+        """The tester's report on Fax146 (TOS 2.06): after Exit to GEMDOS a blinking text cursor stayed in the top left corner of the desktop, next to the Atari
+        logo. The program hid the VT52 cursor at start-up (ESC f) and showed it on the way out (ESC e), which shows it whatever it was. Now the way out
+        (viewer_quit: Esc on the title, Exit to GEMDOS, a missing package) leaves the cursor as it was found: the desktop keeps it hidden (the Line-A count at
+        LINEA_CURSOR_HIDE above 0), so the count goes back and nothing blinks; a cursor that was on show (a shell; poked here) is shown again. EmuTOS (TOS), and
+        every image named in FAX_TOS_IMAGES (separated by the path separator: a real TOS such as 2.06, never committed)."""
+        images = [tv.TOS] + [Path(p) for p in os.environ.get("FAX_TOS_IMAGES", "").split(os.pathsep) if p]
+        for tos in images:
+            with self.subTest(tos=tos.name):
+                found, count, corners = self.cursor_run(tos, [], "shots_esc_cursor")
+                self.assertGreater(found, 0, "the desktop's cursor is hidden")
+                self.assertEqual(count[0], found + 1, "the game's ESC f")
+                self.assertEqual(count[1:], [found] * 6, "the count as it was found")
+                self.assertEqual(len(set(corners)), 1, "no cursor blinks in the top left corner")
+                found, count, corners = self.cursor_run(tos, [(475, "w:cursor_hid", 0)], "shots_esc_cursor_shown")
+                self.assertEqual(count[1:], [0] * 6, "found on show: on show again (ESC e)")
+                self.assertGreater(len(set(corners)), 1, "and it blinks, as TOS's cursor does")
 
 
 if __name__ == "__main__":

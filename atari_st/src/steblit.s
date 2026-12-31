@@ -252,15 +252,13 @@ ste_window:
 
 | do_scroll's steps (viewer.s): scroll_dir, scroll_x0 are set, the screen scrolled to is in next_ptr; a4 = the screen to draw into. Each frame: the
 | window at the offset, the hero where the picture has moved him to (he stays in the world: x = where he ran off + 20 - offset to the right,
-| offset - 20 to the left: the ROM's places) in the walk frame the ROM shows there (it changes every 4 pixels), pending_offset, the screen shown.
+| offset - 20 to the left: the ROM's places) in walk frame 1, as the ST builds show him (the ROM's frame changes every 4 pixels), pending_offset, the screen shown.
 | a4 comes back as present_swap leaves it; clobbers d0-d7, a0-a3, a5-a6 (do_scroll has them saved).
 ste_hscroll:
     STE_IMAGE %a6
     moveq #SCROLL_PX, %d7
-1:  move.w %d7, %d6
-    lsr.w #2, %d6
-    not.w %d6
-    andi.w #1, %d6                          | the walk frame at this offset
+1:  moveq #1, %d6                           | the walk frame: 1 in every step, as the ST builds have him (scroll_hero; the ROM changes it every 4 pixels, which
+                                            | at 4 pixels a frame looped his walk in every frame: the tester's report on Fax146)
     lea ste_sb(%pc), %a3
     clr.w SB_MERGE(%a3)
     cmpi.w #16, %d7
@@ -334,13 +332,13 @@ ste_hscroll:
 6:  rts
 
 | The hero in the sideways scroll. He stays where he is in the world while the picture moves, so in the two playfields side by side he does not
-| move at all: his two walk frames are made once, as the pieces of the playfields with him on them, and the frame that is due is copied into the
-| playfields (a plain copy of 3 to 5 groups); the window's blit then brings him to the screen with the picture, cut at the window's edges pixel by
-| pixel as the NES's sprites are. (Drawn over the window in every frame he cost 15,500 cycles and the scroll did not fit a frame of 60 Hz.)
+| move at all: his walk frame 1 (the ST builds' pose in the scroll) is made once, as the piece of the playfields with him on it, and copied into the
+| playfields at the first step (a plain copy of 3 to 5 groups); the window's blit then brings him to the screen with the picture, cut at the window's edges pixel by
+| pixel as the NES's sprites are. (Until Fax146 both walk frames were made and the one due was copied in at every change: every frame at 4 pixels.) (Drawn over the window in every frame he cost 15,500 cycles and the scroll did not fit a frame of 60 Hz.)
 | Called by scroll_wait (viewer.s) in two of the wait's last frames, which are idle, with a4 = the screen not on show (the scroll's first step draws
 | all of it again): d0 = 1, his box (both walk frames drawn there once: that is where the cache gets their pictures) and the piece of the playfields
-| under it kept; d0 = 2, he is drawn at a place 144 pixels into the scroll, where the playfields' groups are the screen's, over that piece, once in each
-| walk frame, and each time the piece is kept. (Both in one frame took about 133,000 cycles with a shield and a sword: a whole frame of 60 Hz.) The pieces are in the sprite cache's room, from its end down (the
+| under it kept; d0 = 2, he is drawn at a place 144 pixels into the scroll, where the playfields' groups are the screen's, over that piece, in walk
+| frame 1, and that piece is kept (piece 2; piece 1, walk frame 0, is no longer made). (Both in one frame took about 133,000 cycles with a shield and a sword: a whole frame of 60 Hz.) The pieces are in the sprite cache's room, from its end down (the
 | cache has no other use during a scroll); when they do not fit, he is drawn over the window in every frame as before. A sprite's halves are not
 | drawn behind the background in the scroll (the test for it would be made at the place he is drawn at here). Keeps every register.
     .equ SB_OK, 0                           | the pieces are made
@@ -350,7 +348,7 @@ ste_hscroll:
     .equ SB_L0, 8                           | its first line in the playfield
     .equ SB_NL, 10                          | its lines
     .equ SB_SIZE, 12                        | the bytes of a piece (a long)
-    .equ SB_BUF, 16                         | the three pieces: without him, with him in walk frame 0, in frame 1
+    .equ SB_BUF, 16                         | the three pieces: without him, (walk frame 0: no longer made), with him in walk frame 1
     .equ SB_SPOT, 20                        | where the seam's column can write over 8 bytes behind (or before) a playfield, 0: not saved
     .equ SB_SAVE, 24                        | those 8 bytes
     .equ SB_MERGE, 32                       | this step's window has the seam's word in the old playfield's dead column
@@ -374,7 +372,7 @@ ste_scroll_prep:
     beq.w 20f                               | (the first half found no room or no box: nothing to do)
     clr.w SB_READY(%a3)
     bsr.w ste_prep_place
-    moveq #0, %d6
+    moveq #1, %d6                           | (walk frame 1 only: the one ste_hscroll shows)
     bra.w 11f
 0:  clr.w SB_OK(%a3)
     clr.w SB_READY(%a3)

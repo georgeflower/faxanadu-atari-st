@@ -39,6 +39,11 @@
     .equ SPLASH, 1
     .endif
     .endif
+    .ifdef SPLASH                           | DARK_START: the title (or the intro, the ending) comes before the game, so the start-up's picture of the first screen is drawn
+    .ifndef NO_TITLE                        | in black and its song is silent until the title takes over (the tester's report on Fax146: the first town and a note of its
+    .equ DARK_START, 1                      | song showed between LOADING and the title)
+    .endif
+    .endif
     .ifdef BLITTER                          | BLITTER=1 (make MACHINE=stblit): an ST with 1 MB and a blitter fitted (a Mega ST, or an STFM made so): all of MEM1M and the
     .ifdef STE                              | STE build's blitter (src/steblit.s), with the ST's colours and no pads (AGENTS.md 5l)
     .error "BLITTER is the ST with a blitter; STE=1 is the STE build"
@@ -75,6 +80,7 @@
     .endif
 
     .equ PALETTE, 0xFF8240
+    .equ LINEA_CURSOR_HIDE, -0x15A          | the Line-A word that counts the VT52 cursor's hides (ESC f adds one, ESC e sets 0 and shows it; the same in TOS 2.06 and EmuTOS)
     .ifdef STE                              | STE=1 (`make MACHINE=ste`): the STE's colours, four bits a channel (AGENTS.md 5d')
     .equ WHITE, 0xFFF                       | white, and the bits of a palette register that hold a colour
     .else
@@ -140,6 +146,10 @@ old_rez:
     .space 2
 old_ssp:
     .long 0
+cursor_linea:                               | the Line-A variables (the $A000 call at start-up) and the VT52 cursor's hide count found there (LINEA_CURSOR_HIDE): 0 on show
+    .long 0
+cursor_hid:
+    .word 0
 hide_cursor:
     .asciz "\033f"
 show_cursor:
@@ -246,6 +256,10 @@ start:
     bclr #1, 0xFFFF820A
     .endif
 
+    .word 0xA000                            | Line-A init: a0 = its variables. The cursor as TOS has it: the desktop keeps it hidden (a count above 0), a shell may show it
+    lea cursor_linea(%pc), %a1
+    move.l %a0, (%a1)+
+    move.w LINEA_CURSOR_HIDE(%a0), (%a1)    | (cursor_hid)
     pea hide_cursor(%pc)
     move.w #9, -(%sp)
     trap #1
@@ -307,7 +321,12 @@ start:
 5:  movea.l #PALETTE, %a2
     movea.l pkg_ptr+PKG_PALETTE(%pc), %a1
     moveq #15, %d1
-2:  move.w (%a1)+, (%a2)+
+2:
+    .ifdef DARK_START
+    clr.w (%a2)+                            | black: the screen is drawn on show, and the title comes first (sp_leave, or splash_start without a title, sets the package's colours)
+    .else
+    move.w (%a1)+, (%a2)+
+    .endif
     dbra %d1, 2b
 
     | Clear the screen (32,000 bytes) and the two playfields (their margins are never drawn), then draw.
@@ -394,6 +413,10 @@ start:
     bsr.w sound_play_music
     lea cur_music(%pc), %a0
     move.w %d0, (%a0)
+    .ifdef DARK_START
+    lea snd_state(%pc), %a0                 | unpacked as before (the same frames), but it does not sound: the title's song is the first heard
+    clr.w SND_MLEFT(%a0)
+    .endif
     bsr.w hero_sync                         | the hero's images are made before the frame counter starts
     bsr.w frame_init
     bsr.w enemies_load
@@ -524,11 +547,20 @@ viewer_quit:
     moveq #15, %d1
 6:  move.w (%a1)+, (%a2)+
     dbra %d1, 6b
+    move.w cursor_hid(%pc), %d0             | the cursor as it was found: ESC e only when it was on show (it shows it whatever the count; Exit to GEMDOS left a
+    bne.s 7f                                | blinking cursor on the desktop, the tester's report on Fax146)
     pea show_cursor(%pc)
     move.w #9, -(%sp)
     trap #1
     addq.l #6, %sp
-    move.l old_ssp(%pc), -(%sp)
+    bra.s 8f
+7:  movea.l cursor_linea(%pc), %a0          | hidden: ESC f made the count one more; it goes back to what it was (only when it is that count, so a TOS that keeps
+    move.w LINEA_CURSOR_HIDE(%a0), %d1      | something else there is not written to)
+    subq.w #1, %d1
+    cmp.w %d0, %d1
+    bne.s 8f
+    move.w %d0, LINEA_CURSOR_HIDE(%a0)
+8:  move.l old_ssp(%pc), -(%sp)
     move.w #32, -(%sp)
     trap #1
     addq.l #6, %sp

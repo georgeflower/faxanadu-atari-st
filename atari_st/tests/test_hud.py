@@ -20,12 +20,13 @@ import st_convert as sc  # noqa: E402
 
 class LayoutTests(unittest.TestCase):
     def test_every_tile_of_the_hud_has_a_place_strictly_inside_a_margin(self) -> None:
-        """Every non-blank tile the NES's HUD draws (its static symbols but the two colons of the bars, the bars, the digits, the item box) has
-        a place, every place is in columns 0-3 (x 0-31) or 36-39 (x 288-319), and no two share one."""
+        """Every non-blank tile the NES's HUD draws (its static symbols, the bars with their foot in the place of the colons after M and P, the
+        digits, the item box) has a place, every place is in columns 0-3 (x 0-31) or 36-39 (x 288-319), and no two share one."""
         layout = sc.st_hud_layout(80, 80, 65535, 9999999, 99)
         layout[2][17:21] = layout[3][19:23] = [0x30] * 4                 # (every place of the values, a blank too)
         drawn = {(r, c) for r in (2, 3) for c in range(32) if layout[r][c]}
-        self.assertEqual(drawn - set(sc.HUD_PLACES), {(2, 2), (3, 2)}, "only the colons after M and P are left out")
+        self.assertEqual(drawn - set(sc.HUD_PLACES), set(), "every tile has a place")
+        self.assertEqual((layout[2][2], layout[3][2]), (sc.HUD_FOOT, sc.HUD_FOOT), "the colons after M and P are the bars' foot")
         places = list(sc.HUD_PLACES.values())
         self.assertEqual(len(places), len(set(places)))
         for col, row in places:
@@ -107,6 +108,36 @@ class LayoutTests(unittest.TestCase):
         self.assertEqual(turned[7 * 4], 0x80, "top left goes to bottom left")
         self.assertEqual(turned[0 * 4 + 1], 0x80, "top right goes to top left")
         self.assertEqual(sum(turned), 0x100)
+
+    @unittest.skipUnless(ROM.is_file(), "needs the ROM")
+    def test_the_bars_are_closed_at_the_bottom_as_in_the_rom(self) -> None:
+        """The tester's report on Fax146: "the Magic and Power bars are slightly cut off on the bottom, there is no white line at the bottom part like there
+        is on the three other sides". The ROM's bar tiles have only their top and bottom lines (rows 1 and 6); the bar's left edge is the last column of the
+        colon tile before it (rows 1 to 6), which the ST left out with the colon. The foot (HUD_FOOT) is that column alone, turned upright under each bar: in the
+        model's HUD the line under each bar has the frame's colour from the bar's left side to its right, as its top end has."""
+        import faxanadu_rom as fr
+
+        rom = fr.Rom(ROM)
+        raw = rom.at("HUD_TILES_START", gfx.HUD_TILE_COUNT * 16)
+        def pixels(tile: int) -> set[tuple[int, int]]:
+            t = raw[tile * 16:tile * 16 + 16]
+            return {(x, y) for y in range(8) for x in range(8) if (t[y] | t[y + 8]) >> (7 - x) & 1}
+        lines = {y for _, y in pixels(0x07)}
+        self.assertEqual(lines, {1, 6}, "the empty bar tile: its top and bottom lines")
+        self.assertEqual({(x, y) for x, y in pixels(sc.HUD_COLON) if x == 7}, {(7, y) for y in range(1, 7)}, "the colon's last column: the bar's left edge")
+        plan = sc.plan_for_set(rom, 0)
+        out = [[0] * 320 for _ in range(200)]
+        sc.draw_hud(out, rom, 0, plan)
+        foot = 14 * 8                                                       # the foot's line: right under the bar's first tile (lines 104 to 111)
+        for r, col in ((2, 0), (3, 2)):
+            x0 = col * 8
+            side = out[100][x0 + 1]
+            self.assertNotEqual(side, 0, "the bar's side")
+            self.assertEqual(out[foot - 1][x0 + 1:x0 + 7:5], [side, side], "the bar's two sides end on the line above (open at the bottom before)")
+            self.assertEqual(out[foot][x0:x0 + 8], [0] + [side] * 6 + [0], "the bottom closed from side to side")
+            top = sc.HUD_PLACES[(r, 13)][1] * 8 + 7                        # the end tile on top closes it the same way (its last line)
+            self.assertEqual(out[top][x0:x0 + 8], [0] + [side] * 6 + [0], "as the top is")
+            self.assertEqual([out[y][x0:x0 + 8] for y in range(foot + 1, foot + 8)], [[0] * 8] * 7, "nothing else in the foot")
 
     def test_the_places_table_of_the_program_matches(self) -> None:
         import build_assets as ba

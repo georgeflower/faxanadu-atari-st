@@ -334,8 +334,10 @@ def expected_window(rom: fr.Rom, area_index: int, screen: int, camera: int, line
 
 
 # ---------------------------------------------------------------------------------------------------------------------- HUD
-HUD_TILES_ST = 65                   # the 60 of the ROM, the item box's four ($3C-$3F) and the point ($40)
+HUD_TILES_ST = 66                   # the 60 of the ROM, the item box's four ($3C-$3F), the point ($40) and the bars' foot ($41)
 HUD_DOT, HUD_K, HUD_M = 0x40, 0x1A, 0x1C    # "." (the message font's, not among the ROM's HUD tiles), "K" and "M" (the HUD's own letters: A is $10)
+HUD_FOOT, HUD_COLON = 0x41, 0x0A    # the bars' foot: the colon tile of "M:" and "P:" has the bar's left edge in its last column (the ROM's bar tiles have only
+                                    # the top and bottom lines); the colons are left out on the ST, so that column alone, turned upright, closes each bar at the bottom
 
 
 def short_number(value: int) -> str:
@@ -368,6 +370,7 @@ def st_hud_layout(hp: int, mp: int, experience: int, gold: int, seconds: int) ->
     rows = gfx.hud_layout(hp, mp, experience, gold, seconds)
     rows[2][16:21] = [0] + short_tiles(experience)
     rows[3][16:23] = [0, 0, 0] + short_tiles(gold)
+    rows[2][2] = rows[3][2] = HUD_FOOT                                  # the colons of "M:" and "P:" become the bars' foot (HUD_FOOT)
     return rows
 
 
@@ -377,8 +380,15 @@ def dot_tile(rom: fr.Rom) -> bytes:
 
     glyph = ft.font(rom)[(ord(".") - 32) * 8:(ord(".") - 31) * 8]
     return bytes(glyph) + bytes(glyph)
+
+
+def foot_tile(rom: fr.Rom) -> bytes:
+    """The bars' foot as a NES tile of 16 bytes (turned upright with the bar tiles, BAR_TILES): the last column of the colon tile ($0A), the left edge of the
+    ROM's bars (the colon itself is left out on the ST)."""
+    raw = rom.at("HUD_TILES_START", gfx.HUD_TILE_COUNT * 16)[HUD_COLON * 16:HUD_COLON * 16 + 16]
+    return bytes(b & 0x01 for b in raw)
 HUD_START = dict(hp=16, mp=0, experience=0, gold=0, seconds=0)     # the game's state at the start of a new game
-BAR_TILES = {0x07, 0x08, 0x09, 0x0B, 0x0C, 0x0D}                   # empty, full (power, magic), the end, partial (power, magic): turned upright
+BAR_TILES = {0x07, 0x08, 0x09, 0x0B, 0x0C, 0x0D, HUD_FOOT}         # empty, full (power, magic), the end, partial (power, magic), the foot: turned upright
 
 
 def _hud_places() -> dict[tuple[int, int], tuple[int, int]]:
@@ -393,6 +403,7 @@ def _hud_places() -> dict[tuple[int, int], tuple[int, int]]:
     for k in range(11):                                                 # the bars: the first tile at the bottom (row 13), the end on top (row 3)
         places[(2, 3 + k)] = (0, 13 - k)
         places[(3, 3 + k)] = (2, 13 - k)
+    places[(2, 2)], places[(3, 2)] = (0, 14), (2, 14)                   # under each its foot (HUD_FOOT, in the colon's place of the layout): the bottom edge
     for k in range(4):                                                  # T: and two digits
         places[(2, 22 + k)] = (k, 15)
     for k in range(4):                                                  # the item box
@@ -469,6 +480,7 @@ def hud_tile_images(rom: fr.Rom, palette_index: int, plan: PalettePlan, hp: int,
     out = [st_tile_image(raw, palette, plan) for raw in gfx.hud_tile_data(rom, hp, mp)]
     out = [rotate_bar_tile(img) if n in BAR_TILES else img for n, img in enumerate(out)]
     out += [bytes(32)] * (HUD_DOT - gfx.HUD_TILE_COUNT) + [st_tile_image(dot_tile(rom), palette, plan)]
+    out += [rotate_bar_tile(st_tile_image(foot_tile(rom), palette, plan))]
     assert len(out) == HUD_TILES_ST
     return b"".join(out)
 
@@ -505,6 +517,7 @@ def hud_tile_pixels(rom: fr.Rom, palette_index: int, plan: PalettePlan, state: d
         picture_tiles, pictures = isc.item_pictures(rom)
         tiles += [rs.decode_tile(picture_tiles[n]) for n in pictures[isc.ITEM_FIRST[4] + state["item"]]]
     tiles += [rs.BLANK_TILE] * (HUD_DOT - len(tiles)) + [rs.decode_tile(dot_tile(rom))]
+    tiles += [rs.decode_tile(foot_tile(rom))]
     out = {}
     for n, px in enumerate(tiles):
         img = [[plan.slot[palette[v] & 0x3F] for v in row] for row in px]
